@@ -4,6 +4,8 @@ on:
     branches:
       - main
 
+# The job calls the API with AUTORELEASE_PAT, not GITHUB_TOKEN, so the workflow token gets no permissions.
+permissions: {}
 
 jobs:
   trigger:
