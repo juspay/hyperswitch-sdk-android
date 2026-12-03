@@ -21,6 +21,7 @@ import io.hyperswitch.paymentmethods.TokenizeResult
 import io.hyperswitch.paymentmethods.initPaymentMethodSession
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.sdk.Hyperswitch
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -75,7 +76,7 @@ class PaymentMethodsActivity : AppCompatActivity() {
                             )
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { status.text = "The server did not return a session: $value" }
+                        runOnUiThread { status.text = "The server did not return a session: ${reasonOf(e)}" }
                     }
                 }
 
@@ -102,7 +103,7 @@ class PaymentMethodsActivity : AppCompatActivity() {
                                 .elements(session) { elements -> show(elements.createCardForm()) }
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { status.text = "The server did not return a payment: $value" }
+                        runOnUiThread { status.text = "The server did not return a payment: ${reasonOf(e)}" }
                     }
                 }
 
@@ -140,7 +141,9 @@ class PaymentMethodsActivity : AppCompatActivity() {
 
         form.onReady = { status.text = "Form ready." }
         form.onError = { status.text = "Form error: ${it.message}" }
-        form.onChange = { state -> tokenize.isEnabled = state.isComplete && state.isValid }
+        /* After an unknown outcome, Pay stays off whatever the payer edits: the first payment may
+           have gone through, and only a check of its status may allow another. */
+        form.onChange = { state -> tokenize.isEnabled = !outcomeUnknown && state.isComplete && state.isValid }
     }
 
     private fun tokenize() {
@@ -160,6 +163,9 @@ class PaymentMethodsActivity : AppCompatActivity() {
         }
     }
 
+    /* Set by an unknown_outcome: no second Pay in this screen until the payment is checked. */
+    private var outcomeUnknown = false
+
     private fun pay() {
         val form = cardForm ?: return
         tokenize.isEnabled = false
@@ -173,11 +179,30 @@ class PaymentMethodsActivity : AppCompatActivity() {
                 }
 
                 is PaymentResult.Failed -> {
-                    status.text = "Failed (${result.throwable.cause?.message}): ${result.throwable.message}"
-                    tokenize.isEnabled = true
+                    val code = result.throwable.cause?.message
+                    if (code == "unknown_outcome") {
+                        outcomeUnknown = true
+                        /* The payment may have gone through: no second Pay until its status is
+                           checked (a merchant's server retrieves it). */
+                        status.text = "Outcome unknown: check the payment's status before paying again."
+                    } else {
+                        status.text = "Failed ($code): ${result.throwable.message}"
+                        tokenize.isEnabled = true
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Why the server's reply could not be used, without the reply itself: it can hold the
+     * sdkAuthorization. A JSON parse error's message quotes the whole input, so only a missing
+     * key's message (which names just the key) is shown as is.
+     */
+    private fun reasonOf(e: Exception): String = when {
+        e !is JSONException -> e.message ?: e.javaClass.simpleName
+        e.message?.startsWith("No value for ") == true -> e.message.orEmpty()
+        else -> "the reply was not the expected JSON"
     }
 
     private fun serverUrl() = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)

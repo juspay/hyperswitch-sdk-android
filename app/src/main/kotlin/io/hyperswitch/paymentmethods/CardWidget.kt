@@ -7,6 +7,8 @@ import android.view.ViewGroup
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.runtime.ReactSurfaceView
+import com.proyecto26.inappbrowser.ChromeTabsDismissedEvent
+import com.proyecto26.inappbrowser.ChromeTabsManagerActivity
 import io.hyperswitch.BuildConfig
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
@@ -15,7 +17,10 @@ import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.react.ReactNativeController
 import io.hyperswitch.react.SurfaceOwners
 import io.hyperswitch.react.parsePaymentResult
+import io.hyperswitch.redirect.RedirectEvent
 import io.hyperswitch.sdk.PaymentSession
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,8 +39,8 @@ internal class CardWidget(
     private val activity: Activity,
     private val form: CardForm,
     hyperswitchConfiguration: HyperswitchBaseConfiguration,
-    session: PaymentSession,
-    locale: String?,
+    private val session: PaymentSession,
+    configuration: CardForm.Configuration,
 ) {
 
     private val runtime = ReactNativeController.run {
@@ -46,7 +51,11 @@ internal class CardWidget(
     private val launchOptions: Bundle =
         LaunchOptions(activity.applicationContext, BuildConfig.VERSION_NAME, hyperswitchConfiguration)
             .getBundle(
-                configuration = Bundle(),
+                /* client-core reads the Netcetera key for native 3DS from the root's
+                   `configuration`, as it does for the payment sheet's. */
+                configuration = Bundle().apply {
+                    configuration.netceteraSDKApiKey?.let { putString("netceteraSDKApiKey", it) }
+                },
                 type = WIDGET_TYPE,
                 sessionConfig = PaymentSessionConfiguration(session.getSdkAuthorization()),
             )
@@ -54,7 +63,7 @@ internal class CardWidget(
                 getBundle("props")?.let { props ->
                     props.putBundle("cardForm", Bundle().apply {
                         putString("formId", form.formId)
-                        locale?.let { putString("locale", it) }
+                        configuration.locale?.let { putString("locale", it) }
                     })
                     session.sessionTag?.let { props.getBundle("sdkParams")?.putInt("sessionTag", it) }
                 }
@@ -62,6 +71,7 @@ internal class CardWidget(
 
     private var surface: ReactSurfaceImpl? = null
     private var view: ReactSurfaceView? = null
+    /** The latest widgetConfirm attempt; [pending], when set, waits on this one. */
     private var attempt = 0
     private var pending: ((PaymentResult) -> Unit)? = null
 
@@ -85,27 +95,76 @@ internal class CardWidget(
         this.view = view
     }
 
-    /** Pays once: a second confirm while one runs is refused at once. Main thread. */
+    /**
+     * Pays once: a second confirm while one runs is refused at once, and so is one while the
+     * session updates its intent, which would pay the payment being replaced (as
+     * HyperswitchElement refuses it). Main thread.
+     */
     fun confirm(callback: (PaymentResult) -> Unit) {
         val surface = surface
         val props = launchOptions.getBundle("props")
         when {
             pending != null -> callback(failed("confirm_in_progress", "A payment is already in progress for this card form."))
             surface == null || props == null -> callback(failed("form_unavailable", "The card form was closed."))
+            session.isClosed -> callback(failed("SESSION_CLOSED", "The payment session was closed"))
+            session.isUpdatingIntent -> callback(failed("UPDATE_IN_PROGRESS", "An intent update is in progress; confirm after it completes"))
             else -> {
+                syncCredentials(props)
                 pending = callback
                 attempt += 1
                 props.putBundle("widgetConfirm", Bundle().apply { putInt("attempt", attempt) })
+                watchRedirects(true)
                 surface.updateInitProps(launchOptions)
             }
         }
     }
 
-    /** The widget's confirm outcome (HyperModule.notifyWidgetPaymentResult), as JSON. Main thread. */
+    /**
+     * Brings the props up to date with the session before a confirm. updateInitProps replaces
+     * the root's props whole, so the credentials read at start would send a form that followed
+     * an intent update back to the payment it opened with (HyperswitchElement syncs the same way).
+     */
+    private fun syncCredentials(props: Bundle) {
+        props.putBundle("paymentSessionConfig", PaymentSessionConfiguration(session.getSdkAuthorization()).toBundle())
+        session.sessionTag?.let { props.getBundle("sdkParams")?.putInt("sessionTag", it) }
+    }
+
+    /**
+     * The widget's confirm outcome (HyperModule.notifyWidgetPaymentResult), as JSON. Main thread.
+     * A result names the attempt it answers; one naming another attempt is a late reply to an
+     * earlier confirm and is dropped, so it cannot settle this one. A result without an attempt
+     * (an older bundle, or `widget_not_ready`) answers the pending confirm, as before.
+     */
     fun onResult(resultJson: String) {
         val callback = pending ?: return
+        val answers = try {
+            JSONObject(resultJson).let { if (it.has("attempt")) it.optInt("attempt", -1) else null }
+        } catch (_: Exception) {
+            null
+        }
+        if (answers != null && answers != attempt) return
         pending = null
+        watchRedirects(false)
         callback(parsePaymentResult(resultJson))
+    }
+
+    /**
+     * A browser 3DS or redirect comes back through RedirectActivity, which posts a
+     * [RedirectEvent]. HyperActivity and HyperFragment hand it to the in-app browser as its
+     * dismissal, with the return URL, and close the tab; with only a card form on screen neither
+     * exists, so the widget does the same while its confirm is pending.
+     */
+    @Subscribe
+    fun onRedirect(event: RedirectEvent) {
+        if (pending == null) return
+        EventBus.getDefault().post(ChromeTabsDismissedEvent(event.message, event.resultType, event.isError))
+        activity.startActivity(ChromeTabsManagerActivity.createDismissIntent(activity))
+    }
+
+    private fun watchRedirects(watch: Boolean) {
+        val bus = EventBus.getDefault()
+        if (watch && !bus.isRegistered(this)) bus.register(this)
+        if (!watch && bus.isRegistered(this)) bus.unregister(this)
     }
 
     /** An event from the widget (HyperModule.emitPaymentEvent): only `error` concerns the form. */
@@ -135,8 +194,13 @@ internal class CardWidget(
         form.tokenizeForWidget(reply)
     }
 
-    /** Ends the widget; a payment still pending is answered as not knowing its outcome. */
+    /**
+     * Ends the widget. A confirm still pending was already handed to the bundle, which may have
+     * confirmed it, so it is answered `unknown_outcome` (the code client-core uses), never as a
+     * failure the merchant would retry.
+     */
     fun stop() {
+        watchRedirects(false)
         view?.let {
             SurfaceOwners.attach(it, null)
             (it.parent as? ViewGroup)?.removeView(it)
@@ -147,7 +211,7 @@ internal class CardWidget(
         view = null
         pending?.let {
             pending = null
-            it(failed("form_unavailable", "The card form was closed while a payment was in progress; check the payment's status."))
+            it(failed("unknown_outcome", "The payment's outcome is not known. Check its status before trying again."))
         }
     }
 

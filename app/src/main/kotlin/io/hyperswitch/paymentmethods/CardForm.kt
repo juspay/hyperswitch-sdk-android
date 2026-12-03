@@ -37,7 +37,43 @@ class CardForm internal constructor(
     configuration: Configuration,
 ) {
 
-    data class Configuration(val locale: String? = null)
+    /**
+     * Released as `data class Configuration(val locale: String? = null)`. It stays binary-compatible
+     * with that: the same constructor (with its default), `copy(locale)`, `component1()`, `equals`,
+     * `hashCode` and `toString`, so apps compiled against it keep working. It is a plain class now
+     * so that `copy(locale = …)` keeps the Netcetera key (a data class's copy only carries its
+     * constructor properties).
+     */
+    class Configuration(val locale: String? = null) {
+        /**
+         * The Netcetera 3DS SDK key, as [io.hyperswitch.paymentsheet.PaymentSheet.Configuration]
+         * takes it. Only a form that pays uses it, for 3DS without a browser; without it such a
+         * payment cannot run its native 3DS.
+         */
+        var netceteraSDKApiKey: String? = null
+            private set
+
+        constructor(locale: String?, netceteraSDKApiKey: String?) : this(locale) {
+            this.netceteraSDKApiKey = netceteraSDKApiKey
+        }
+
+        operator fun component1(): String? = locale
+
+        /** Changes the locale and keeps the Netcetera key. */
+        fun copy(locale: String? = this.locale): Configuration = Configuration(locale, netceteraSDKApiKey)
+
+        fun copy(locale: String?, netceteraSDKApiKey: String?): Configuration =
+            Configuration(locale, netceteraSDKApiKey)
+
+        override fun equals(other: Any?): Boolean =
+            other is Configuration && other.locale == locale && other.netceteraSDKApiKey == netceteraSDKApiKey
+
+        override fun hashCode(): Int = 31 * (locale?.hashCode() ?: 0) + (netceteraSDKApiKey?.hashCode() ?: 0)
+
+        /* The key is a secret: never in a log line. */
+        override fun toString(): String =
+            "Configuration(locale=$locale, netceteraSDKApiKey=${if (netceteraSDKApiKey == null) "null" else "set"})"
+    }
 
     internal sealed interface Purpose {
         /** Saves a card: the form opens on the payment method session. */
@@ -71,6 +107,11 @@ class CardForm internal constructor(
 
     private var phase: Phase = Phase.Opening
     private var closed = false
+
+    /** Closed by its session (Elements.close): a confirm is refused as the session's. */
+    private var sessionClosed = false
+
+    internal val isClosed: Boolean get() = closed
 
     /** Commands reach the bundle only once it listens, which the form's first word proves. */
     private val whenSettled = mutableListOf<() -> Unit>()
@@ -110,7 +151,7 @@ class CardForm internal constructor(
             /* The form opens once the widget knows the payment's vault (openForm). */
             is Purpose.Pay -> {
                 runtime.warmUp()
-                widget = CardWidget(activity, this, hyperswitchConfiguration, purpose.session, configuration.locale)
+                widget = CardWidget(activity, this, hyperswitchConfiguration, purpose.session, configuration)
             }
         }
 
@@ -168,7 +209,9 @@ class CardForm internal constructor(
     /**
      * Pays with the card: the vault tokenizes it, the payment is confirmed with the token and
      * 3DS runs if the payment needs it. Never throws: a payment that does not complete is a
-     * [PaymentResult.Failed] whose cause names its code.
+     * [PaymentResult.Failed] whose cause names its code. `unknown_outcome` means the form closed
+     * (or the outcome could not be read) after the payment was sent: check its status before
+     * trying again. `SESSION_CLOSED` means [io.hyperswitch.sdk.Elements.close] ended the form.
      */
     @JvmSynthetic
     suspend fun confirmPayment(): PaymentResult = suspendCancellableCoroutine { continuation ->
@@ -182,6 +225,7 @@ class CardForm internal constructor(
                 failed("unsupported_on_surface", "confirmPayment() is not available on the vault surface — use tokenize()")
             )
 
+            sessionClosed -> callback(failed("SESSION_CLOSED", "The payment session was closed"))
             widget == null -> callback(failed("form_unavailable", "The card form was closed."))
             else -> widget.confirm(callback)
         }
@@ -203,16 +247,29 @@ class CardForm internal constructor(
 
     // Internal
 
+    /** Elements.close(): the session this form pays for has ended, and the form ends with it. */
+    internal fun closeForSession() = onMain {
+        sessionClosed = true
+        close()
+    }
+
     internal fun send(fieldCommand: String, elementType: CardElementType) = onMain {
         whenFormSettles {
             if (phase is Phase.Ready) send(UUID.randomUUID().toString(), fieldCommand, elementType)
         }
     }
 
-    /** The widget has the payment's vault: open the form with it, or replace the form. */
+    /**
+     * The widget has the payment's vault: open the form with it, or replace the form. A tokenize
+     * the old form was running can no longer answer, so it fails now instead of waiting forever.
+     */
     internal fun openForm(descriptor: Bundle) = onMain {
         if (closed) return@onMain
         surface?.stop()
+        pendingTokenize?.let {
+            pendingTokenize = null
+            it.onRefused("form_unavailable" to "The card form was reopened while it was tokenizing.")
+        }
         phase = Phase.Opening
         surface = startForm(descriptor)
     }
@@ -318,6 +375,11 @@ class CardForm internal constructor(
      * A view has no moment at which it is known to be gone for good, and nothing else would
      * end the form, so the Activity's end does. The registration also keeps this form alive
      * for the Activity's life, so dropping your own reference does not strand a running form.
+     *
+     * A configuration change (rotation) ends it too: the form belongs to this Activity instance
+     * (its widget's root sits in this window, the hosts follow this instance's lifecycle, and the
+     * payment session closes with it), so it cannot outlive it. A confirm pending then is
+     * answered `unknown_outcome`.
      */
     private fun closeWith(activity: Activity) {
         if (activity is LifecycleOwner) {

@@ -6,6 +6,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Callback
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableMap
 import io.hyperswitch.BuildConfig
 import io.hyperswitch.payments.GooglePayCallbackManager
@@ -17,12 +18,21 @@ import io.hyperswitch.paymentsession.PaymentSheetCallbackManager
 import io.hyperswitch.webview.utils.HiddenIframe
 import org.json.JSONObject
 
+/**
+ * A result map as JSON. Values keep their type: a card form's result carries the `attempt` it
+ * answers as a number, which getString would throw on. Nulls, maps and arrays are left out.
+ */
 internal fun ReadableMap.toExitResultJson(): String {
     val json = JSONObject()
     val iterator = keySetIterator()
     while (iterator.hasNextKey()) {
         val key = iterator.nextKey()
-        json.put(key, getString(key))
+        when (getType(key)) {
+            ReadableType.String -> json.put(key, getString(key))
+            ReadableType.Number -> json.put(key, getDouble(key))
+            ReadableType.Boolean -> json.put(key, getBoolean(key))
+            else -> {}
+        }
     }
     return json.toString()
 }

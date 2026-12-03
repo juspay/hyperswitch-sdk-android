@@ -31,11 +31,27 @@ class Elements internal constructor(
     // Fix 1: thread-safe list
     private val hsElements: CopyOnWriteArrayList<HyperswitchBoundElement> = CopyOnWriteArrayList()
 
+    /** Card forms made here: [close] ends them with the session, so a kept form cannot pay after it. */
+    private val cardForms: CopyOnWriteArrayList<CardForm> = CopyOnWriteArrayList()
+
+    @Volatile
+    private var closed = false
+
     private val paymentSession = PaymentSession(
         activity,
         config = config,
         sessionConfig = sessionConfiguration
-    ).also { it.initPaymentSession(sessionConfiguration) }
+    ).also {
+        it.initPaymentSession(sessionConfiguration)
+        /* getPaymentSession().close() ends the card forms too, as [close] does. */
+        it.onClose { closeCardForms() }
+    }
+
+    private fun closeCardForms() {
+        closed = true
+        cardForms.forEach { it.closeForSession() }
+        cardForms.clear()
+    }
 
     fun bind(
         element: HyperswitchElement,
@@ -64,10 +80,15 @@ class Elements internal constructor(
     /**
      * A card form that pays for this session's payment: place its fields anywhere, then call
      * [CardForm.confirmPayment]. It is the card form a payment method session makes, which
-     * saves a card instead.
+     * saves a card instead. [close] ends it; a confirm then is refused with `SESSION_CLOSED`.
      */
     fun createCardForm(configuration: CardForm.Configuration = CardForm.Configuration()): CardForm =
         CardForm(activity, config ?: HyperswitchConfiguration(), CardForm.Purpose.Pay(paymentSession), configuration)
+            .also { form ->
+                cardForms.removeAll { it.isClosed }
+                cardForms.add(form)
+                if (closed) form.closeForSession()
+            }
 
     private val updateIntentInProgress = AtomicBoolean(false)
 
@@ -119,10 +140,11 @@ class Elements internal constructor(
 
     fun getPaymentSession(): PaymentSession = this.paymentSession
 
-    /** Releases every bound element and the session's surfaces on the shared host. */
+    /** Releases every bound element, every card form and the session's surfaces on the shared host. */
     fun close() {
         hsElements.forEach { it.destroy() }
         hsElements.clear()
+        /* Closing the session ends the card forms (closeCardForms, registered above). */
         paymentSession.close()
     }
 
