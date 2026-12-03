@@ -11,6 +11,7 @@ import com.facebook.react.runtime.ReactSurfaceView
 import io.hyperswitch.paymentmethods.react.PaymentMethodsEventTarget
 import io.hyperswitch.paymentmethods.react.PaymentMethodsProtocol
 import io.hyperswitch.react.SurfaceOwners
+import kotlin.math.ceil
 
 /**
  * One field of a [CardForm]. Get one from the form and place it like any other view. What is
@@ -39,6 +40,9 @@ class CardFieldView internal constructor(
     /** What the bundle says about this field lands here. Held by the view, so it lasts as long. */
     private val events = PaymentMethodsEventTarget(::onEvent)
     private var measuredContentHeight = 0
+
+    /** The height the field's content reported (PM_LAYOUT), in pixels; 0 before it has. */
+    private var contentHeight = 0
 
     init {
         val props = options.toBundle().apply {
@@ -73,10 +77,26 @@ class CardFieldView internal constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED || width == 0) {
-            setMeasuredDimension(width, measuredContentHeight)
+            setMeasuredDimension(width, maxOf(measuredContentHeight, contentHeight))
             return
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        /*
+         * The surface view sizes itself from the content mounted when it is measured. Content that
+         * mounts after that pass would leave the field 0 high, so it is held to the height the
+         * content reported, as iOS does. A height the app set exactly still wins.
+         */
+        val surfaceView = getChildAt(0)
+        if (surfaceView != null && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY &&
+            measuredHeight < contentHeight
+        ) {
+            val height = resolveSize(contentHeight, heightMeasureSpec)
+            surfaceView.measure(
+                MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+            )
+            setMeasuredDimension(measuredWidth, height)
+        }
         measuredContentHeight = measuredHeight
     }
 
@@ -110,6 +130,16 @@ class CardFieldView internal constructor(
             PaymentMethodsProtocol.FIELD_FOCUS -> onFocus?.invoke()
 
             PaymentMethodsProtocol.FIELD_BLUR -> onBlur?.invoke()
+
+            /* The content's own height, in dp. Re-measuring the surface view picks up content
+               that mounted after the last layout pass. */
+            PaymentMethodsProtocol.FIELD_LAYOUT -> {
+                val height = (payload["height"] as? Number)?.toFloat() ?: return
+                val pixels = ceil(height * resources.displayMetrics.density).toInt()
+                if (pixels == contentHeight) return
+                contentHeight = pixels
+                getChildAt(0)?.requestLayout()
+            }
         }
     }
 }

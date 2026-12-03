@@ -78,15 +78,33 @@ class PaymentSession internal constructor(
     internal val sessionTag: Int?
         get() = (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.sessionTag
 
+    /**
+     * True once the session was closed, whichever way: [close] here, [Elements.close], or the
+     * hosting activity's destroy. A card form made from it must not pay any more.
+     */
+    internal val isClosed: Boolean
+        get() = (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.isClosed ?: false
+
     /** True while an updateIntent is in flight; a confirm now would pay the intent being replaced. */
     internal val isUpdatingIntent: Boolean
         get() = (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.isUpdatingIntent ?: false
 
+    /** What ends with this session when [close] is called: the card forms [Elements] made from it. */
+    private val closeActions = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    internal fun onClose(action: () -> Unit) {
+        closeActions.add(action)
+    }
+
     /**
      * Stops this session's surfaces on the shared React host. Runs automatically when the
      * hosting activity is destroyed; call it earlier to release a session you are done with.
+     * Card forms made from it close too, however it is closed (here or through [Elements.close]),
+     * so a kept form cannot start a payment on a closed session.
      */
     fun close() {
+        closeActions.forEach { it() }
+        closeActions.clear()
         (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.close()
     }
 

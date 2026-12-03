@@ -73,6 +73,10 @@ class PaymentSessionReactLauncher(
     @Volatile
     private var updateIntentAttempt: UpdateIntentAttempt? = null
 
+    /** True once [close] ran: nothing this session started may pay any more. */
+    val isClosed: Boolean
+        get() = closed
+
     /** True between `updateIntent` being called and its result; confirms are refused meanwhile. */
     val isUpdatingIntent: Boolean
         get() = updateIntentAttempt != null

@@ -44,6 +44,9 @@ class DefaultPaymentSessionLauncher(
     internal val isUpdatingIntent: Boolean
         get() = (paymentSessionReactLauncher as? PaymentSessionReactLauncher)?.isUpdatingIntent ?: false
 
+    internal val isClosed: Boolean
+        get() = (paymentSessionReactLauncher as? PaymentSessionReactLauncher)?.isClosed ?: false
+
     override fun initPaymentSession(sessionConfig: PaymentSessionConfiguration) {
         super.initPaymentSession(sessionConfig)
         paymentSessionReactLauncher.sessionConfig = sessionConfig
