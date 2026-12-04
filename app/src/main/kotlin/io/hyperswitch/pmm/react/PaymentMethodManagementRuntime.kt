@@ -8,19 +8,11 @@ import android.os.Looper
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.facebook.react.ReactHost
-import com.facebook.react.bridge.JSBundleLoader
 import com.facebook.react.bridge.WritableMap
-import com.facebook.react.common.annotations.UnstableReactNativeAPI
-import com.facebook.react.defaults.DefaultComponentsRegistry
-import com.facebook.react.defaults.DefaultReactHostDelegate
-import com.facebook.react.defaults.DefaultTurboModuleManagerDelegate
-import com.facebook.react.fabric.ComponentFactory
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
-import com.facebook.react.runtime.ReactHostImpl
-import com.facebook.react.runtime.hermes.HermesInstance
-import io.hyperswitch.BuildConfig
-import io.hyperswitch.react.PackageList
 import io.hyperswitch.react.ReactNativeController
+import io.hyperswitch.react.SdkHost
+import io.hyperswitch.react.createSdkReactHost
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicReference
 
@@ -112,30 +104,9 @@ internal class PaymentMethodManagementRuntime private constructor(application: A
     }
 
     /** Same construction as the payments host, over the PMM entry file, bundle and package. */
-    @OptIn(UnstableReactNativeAPI::class)
     private fun createReactHost(application: Application): ReactHost {
         ReactNativeController.initialize(application)
-
-        val delegate = DefaultReactHostDelegate(
-            jsMainModulePath = ENTRY_FILE,
-            jsBundleLoader = JSBundleLoader.createAssetLoader(application, "assets://$BUNDLE_NAME", true),
-            reactPackages = PackageList(application).packages.apply {
-                add(PaymentMethodManagementPackage(this@PaymentMethodManagementRuntime))
-            },
-            jsRuntimeFactory = HermesInstance(),
-            turboModuleManagerDelegateBuilder = DefaultTurboModuleManagerDelegate.Builder(),
-        )
-
-        val componentFactory = ComponentFactory()
-        DefaultComponentsRegistry.register(componentFactory)
-
-        return ReactHostImpl(
-            application,
-            delegate,
-            componentFactory,
-            true, /* allowPackagerServerAccess */
-            BuildConfig.DEBUG,
-        )
+        return createSdkReactHost(application, SdkHost.PAYMENT_METHOD_MANAGEMENT, PaymentMethodManagementPackage(this@PaymentMethodManagementRuntime))
     }
 
     private fun onMain(block: () -> Unit) {
@@ -143,9 +114,6 @@ internal class PaymentMethodManagementRuntime private constructor(application: A
     }
 
     companion object {
-        const val ENTRY_FILE = "index.payment-method-management"
-        const val BUNDLE_NAME = "hyperswitch-payment-method-management.bundle"
-
         @Volatile
         private var instance: PaymentMethodManagementRuntime? = null
 

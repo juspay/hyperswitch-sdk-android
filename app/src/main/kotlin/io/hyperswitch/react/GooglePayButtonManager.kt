@@ -4,17 +4,21 @@ import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.ViewManagerDelegate
 import com.facebook.react.uimanager.annotations.ReactProp
-import com.facebook.react.viewmanagers.GooglePayButtonManagerDelegate
-import com.facebook.react.viewmanagers.GooglePayButtonManagerInterface
+import com.facebook.react.viewmanagers.HyperswitchGooglePayButtonManagerDelegate
+import com.facebook.react.viewmanagers.HyperswitchGooglePayButtonManagerInterface
 import com.google.android.gms.wallet.button.ButtonConstants
 import io.hyperswitch.view.GooglePayButtonView
 
+/**
+ * Google Pay button rendered by the SDK bundle. Its component name is prefixed: codegen names the
+ * generated classes after it, and Stripe's `GooglePayButton` would generate the same ones.
+ */
 class GooglePayButtonManager :
     SimpleViewManager<GooglePayButtonView>(),
-    GooglePayButtonManagerInterface<GooglePayButtonView> {
+    HyperswitchGooglePayButtonManagerInterface<GooglePayButtonView> {
 
     private val delegate: ViewManagerDelegate<GooglePayButtonView> =
-        GooglePayButtonManagerDelegate(this)
+        HyperswitchGooglePayButtonManagerDelegate(this)
 
     override fun getDelegate(): ViewManagerDelegate<GooglePayButtonView> = delegate
 
@@ -60,6 +64,6 @@ class GooglePayButtonManager :
     }
 
     companion object {
-        const val REACT_CLASS = "GooglePayButton"
+        const val REACT_CLASS = "HyperswitchGooglePayButton"
     }
 }

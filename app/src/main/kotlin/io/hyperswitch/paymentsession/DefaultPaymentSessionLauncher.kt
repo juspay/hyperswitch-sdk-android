@@ -12,6 +12,7 @@ import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
+import io.hyperswitch.react.toExitJson
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -124,6 +125,17 @@ class DefaultPaymentSessionLauncher(
         paymentSessionReactLauncher.presentSheet(configurationMap, events, listener, resultCallback)
     }
 
+    /** Pass-through both ways: a raw configuration map in, and the bundle's raw result JSON out. */
+    internal fun presentPaymentSheetRaw(
+        configurationMap: Map<String, Any?>,
+        subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)?,
+        resultCallback: (String) -> Unit
+    ) {
+        val (events, listener) = buildSubscription(subscribe)
+        reactLauncher?.presentSheetRaw(configurationMap, events, listener, resultCallback)
+            ?: resultCallback(PaymentResult.Failed(notSupported("The payment sheet")).toExitJson())
+    }
+
     override fun getCustomerSavedPaymentMethods(
         configuration: SavedPaymentMethodsConfiguration?,
         savedPaymentMethodCallback: ((PaymentSessionHandler) -> Unit),
@@ -145,4 +157,29 @@ class DefaultPaymentSessionLauncher(
                 if (continuation.isActive) continuation.resume(handler)
             }
         }
+
+    /** The React Native launcher, which runs the wallet widget and the pass-through APIs. */
+    private val reactLauncher: PaymentSessionReactLauncher?
+        get() = paymentSessionReactLauncher as? PaymentSessionReactLauncher
+
+    fun canMakePayment(callback: (Boolean) -> Unit) {
+        reactLauncher?.canMakePayment(callback) ?: callback(false)
+    }
+
+    fun isGooglePaySupported(callback: (Boolean) -> Unit) {
+        reactLauncher?.isGooglePaySupported(callback) ?: callback(false)
+    }
+
+    fun launchGooglePay(resultHandler: (PaymentResult) -> Unit) {
+        reactLauncher?.launchGooglePay(resultHandler) ?: resultHandler(PaymentResult.Failed(notSupported("Google Pay")))
+    }
+
+    /** Pass-through [launchGooglePay]: the bundle's raw result JSON out. */
+    internal fun launchGooglePayRaw(resultHandler: (String) -> Unit) {
+        reactLauncher?.launchGooglePayRaw(resultHandler)
+            ?: resultHandler(PaymentResult.Failed(notSupported("Google Pay")).toExitJson())
+    }
+
+    private fun notSupported(what: String): Throwable =
+        Throwable("$what is not supported by this session").apply { initCause(Throwable("NOT_SUPPORTED")) }
 }
