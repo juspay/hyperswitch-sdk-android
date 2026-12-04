@@ -6,6 +6,7 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Callback
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableMap
 import io.hyperswitch.BuildConfig
 import io.hyperswitch.payments.GooglePayCallbackManager
@@ -21,7 +22,8 @@ internal fun ReadableMap.toExitResultJson(): String {
     val iterator = keySetIterator()
     while (iterator.hasNextKey()) {
         val key = iterator.nextKey()
-        json.put(key, getString(key))
+        // Strings, but for an update-intent reply's `attempt`.
+        if (getType(key) == ReadableType.Number) json.put(key, getInt(key)) else json.put(key, getString(key))
     }
     return json.toString()
 }
@@ -118,7 +120,7 @@ class HyperModule internal constructor(
     override fun launchGPay(requestObj: String, callback: Callback) {
         val googlePayRequest = requestObj
         val callBack = callback
-        currentActivity?.let {
+        reactApplicationContext.currentActivity?.let {
             GooglePayCallbackManager.setCallback(
                 it,
                 googlePayRequest,
@@ -172,7 +174,7 @@ class HyperModule internal constructor(
 
     private fun exitLegacyPaymentsheet(paymentResult: String) {
         // Dismiss first: the merchant's callback may present again straight away.
-        (currentActivity as? FragmentActivity)?.let {
+        (reactApplicationContext.currentActivity as? FragmentActivity)?.let {
             if (PaymentSheetCallbackManager.isFragmentPresentation()) {
                 it.supportFragmentManager.findFragmentByTag("paymentSheet")?.let { fragment ->
                     it.supportFragmentManager.beginTransaction().hide(fragment)
@@ -239,8 +241,18 @@ class HyperModule internal constructor(
         }
     }
 
+    /**
+     * A tapped payment method message action (tappable links). The spec on client-core main
+     * already declares this method, so the module has to implement it to compile. Its native
+     * half is on the feat/tappableLinks branch: until that lands, the action reaches nobody.
+     */
+    override fun emitMessageAction(
+        rootTag: Double, paymentMethod: String, paymentMethodType: String, index: Double, text: String
+    ) {
+    }
+
     override fun openIframeBridge(url: String, timeoutMs: Double, callback: Callback) {
-        val activity = currentActivity ?: return callback.invoke("")
+        val activity = reactApplicationContext.currentActivity ?: return callback.invoke("")
         HiddenIframe(activity).open(url, timeoutMs) { callback.invoke(it) }
     }
 

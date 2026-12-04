@@ -7,6 +7,7 @@ import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsession.PaymentSessionHandler
 import io.hyperswitch.paymentsession.SavedPaymentMethodsConfiguration
+import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
 import io.hyperswitch.view.HyperswitchElement
 import kotlinx.coroutines.CoroutineScope
@@ -131,4 +132,25 @@ class Elements internal constructor(
     ): PaymentSessionHandler {
         return paymentSession.getCustomerSavedPaymentMethods(configuration)
     }
+
+    fun canMakePayment(callback: (Boolean) -> Unit) = paymentSession.canMakePayment(callback)
+
+    @JvmSynthetic
+    suspend fun canMakePayment(): Boolean = paymentSession.canMakePayment()
+
+    fun isGooglePaySupported(callback: (Boolean) -> Unit) = paymentSession.isGooglePaySupported(callback)
+
+    @JvmSynthetic
+    suspend fun isGooglePaySupported(): Boolean = paymentSession.isGooglePaySupported()
+
+    val googlePayAllowedPaymentMethods: String
+        get() = paymentSession.googlePayAllowedPaymentMethods
+
+    fun launchGooglePay(resultCallback: (PaymentResult) -> Unit) = paymentSession.launchGooglePay(resultCallback)
+
+    @JvmSynthetic
+    suspend fun launchGooglePay(): PaymentResult = paymentSession.launchGooglePay()
+
+    /** Pass-through [launchGooglePay]: the bundle's raw result JSON out. */
+    internal fun launchGooglePayRaw(resultCallback: (String) -> Unit) = paymentSession.launchGooglePayRaw(resultCallback)
 }

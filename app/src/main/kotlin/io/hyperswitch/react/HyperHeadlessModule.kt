@@ -6,6 +6,8 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import io.hyperswitch.paymentsession.HeadlessAttempt
+import io.hyperswitch.paymentsession.WalletLaunch
+import io.hyperswitch.paymentsession.WalletSupportCheck
 
 /** Stateless: every call carries the root tag of the surface it comes from. */
 class HyperHeadlessModule internal constructor(
@@ -28,11 +30,20 @@ class HyperHeadlessModule internal constructor(
         }
     }
 
+    override fun updateWalletSupport(rootTag: Double, isSupported: Boolean) {
+        SurfaceOwners.resolve(rct, rootTag.toInt()) { owner ->
+            (owner as? WalletSupportCheck)?.onSupport(isSupported)
+        }
+    }
+
     override fun exitHeadless(rootTag: Double, result: ReadableMap) {
         val json = result.toExitResultJson()
         SurfaceOwners.resolve(rct, rootTag.toInt()) { owner ->
             when (owner) {
-                is HeadlessAttempt -> owner.onExit(parsePaymentResult(json))
+                is HeadlessAttempt -> owner.onExit(PaymentExitPayload(json))
+                is WalletLaunch -> owner.onExit(PaymentExitPayload(json))
+                // Its surface ended without reporting.
+                is WalletSupportCheck -> owner.onSupport(false)
                 is HyperFragment -> owner.notifyResult(CallbackType.CONFIRM_CVC_ACTION, json)
                 else -> Log.w(TAG, "exitHeadless: no owner for rootTag=$rootTag")
             }

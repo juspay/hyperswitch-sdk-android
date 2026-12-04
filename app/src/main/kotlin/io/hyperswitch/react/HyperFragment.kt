@@ -15,8 +15,6 @@ import com.facebook.react.interfaces.fabric.ReactSurface
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.views.scroll.ReactHorizontalScrollView
 import com.facebook.react.views.scroll.ReactScrollView
-import com.proyecto26.inappbrowser.ChromeTabsDismissedEvent
-import com.proyecto26.inappbrowser.ChromeTabsManagerActivity
 import io.hyperswitch.PaymentEvent
 import io.hyperswitch.PaymentEventListener
 import io.hyperswitch.paymentsheet.PaymentResult
@@ -27,6 +25,11 @@ import org.greenrobot.eventbus.Subscribe
 import java.util.concurrent.ConcurrentHashMap
 
 
+private const val ARG_TRANSIENT = "arg_transient"
+
+private const val SURFACE_LOST_RESULT =
+    """{"status":"failed","code":"SURFACE_LOST","message":"The payment surface was destroyed before the flow completed"}"""
+
 enum class CallbackType {
     PAYMENT_RESULT,
     CONFIRM_ACTION,
@@ -36,7 +39,12 @@ enum class CallbackType {
 
 
 sealed class HyperCallback {
-    class Payment(val fn: ((PaymentResult) -> Unit)) : HyperCallback()
+    class Payment internal constructor(internal val handler: ResultHandler) : HyperCallback() {
+        constructor(fn: (PaymentResult) -> Unit) : this(ResultHandler.typed(fn))
+
+        val fn: (PaymentResult) -> Unit
+            get() = { handler(it) }
+    }
     class ConfirmButtonTriggered(
         val callback: (data: String, onPaymentResultCallback: (Boolean) -> Unit) -> Unit,
     ) : HyperCallback()
@@ -87,7 +95,11 @@ class HyperFragment : Fragment() {
     }
 
     fun setOnPaymentResult(callback: ((PaymentResult) -> Unit)) {
-        callbacks[CallbackType.PAYMENT_RESULT] = HyperCallback.Payment(callback)
+        setOnPaymentResult(ResultHandler.typed(callback))
+    }
+
+    internal fun setOnPaymentResult(handler: ResultHandler) {
+        callbacks[CallbackType.PAYMENT_RESULT] = HyperCallback.Payment(handler)
     }
 
     fun hasPaymentResultCallback(): Boolean = callbacks.containsKey(CallbackType.PAYMENT_RESULT)
@@ -124,10 +136,13 @@ class HyperFragment : Fragment() {
      * widget was shown with, so a confirm after `updateIntent` pays the intent the session has
      * now. JS answers through `exitWidgetPaymentsheet` for this root tag.
      */
-    fun confirmPayment(sessionConfig: Bundle?, callback: ((PaymentResult) -> Unit)) {
+    fun confirmPayment(sessionConfig: Bundle?, callback: ((PaymentResult) -> Unit)) =
+        confirmPayment(sessionConfig, ResultHandler.typed(callback))
+
+    internal fun confirmPayment(sessionConfig: Bundle?, callback: ResultHandler) {
         UiThreadUtil.runOnUiThread {
             if (callbacks.containsKey(CallbackType.CONFIRM_ACTION)) {
-                callback.invoke(PaymentResult.Failed(
+                callback(PaymentResult.Failed(
                     Throwable("A confirm is already in progress for this widget").apply {
                         initCause(Throwable("ALREADY_IN_PROGRESS"))
                     }
@@ -143,7 +158,7 @@ class HyperFragment : Fragment() {
             }
             if (!pushed) {
                 callbacks.remove(CallbackType.CONFIRM_ACTION)
-                callback.invoke(PaymentResult.Failed(
+                callback(PaymentResult.Failed(
                     Throwable("The payment widget has no React root.").apply {
                         initCause(Throwable("WIDGET_UNAVAILABLE"))
                     }
@@ -167,38 +182,31 @@ class HyperFragment : Fragment() {
 
                     when {
                         confirmCallback != null -> {
-                            val parsed = parsePaymentResult(result)
-                            confirmCallback.fn.invoke(parsed)
+                            confirmCallback.handler(PaymentExitPayload(result))
                             onExit?.invoke()
                         }
 
                         confirmCvcCallback != null -> {
-                            val parsed = parsePaymentResult(result)
-                            confirmCvcCallback.fn.invoke(parsed)
+                            confirmCvcCallback.handler(PaymentExitPayload(result))
                             onExit?.invoke()
                         }
 
                         else -> {
-                            val parsed = parsePaymentResult(result)
                             (callbacks.remove(CallbackType.PAYMENT_RESULT) as? HyperCallback.Payment)
-                                ?.fn?.invoke(parsed)
+                                ?.handler?.invoke(PaymentExitPayload(result))
                             onExit?.invoke()
                         }
                     }
                 }
 
                 CallbackType.CONFIRM_ACTION -> {
-                    val parsed = parsePaymentResult(result)
-                    (callbacks.remove(CallbackType.CONFIRM_ACTION) as? HyperCallback.Payment)?.fn?.invoke(
-                        parsed
-                    )
+                    (callbacks.remove(CallbackType.CONFIRM_ACTION) as? HyperCallback.Payment)
+                        ?.handler?.invoke(PaymentExitPayload(result))
                 }
 
                 CallbackType.CONFIRM_CVC_ACTION -> {
-                    val parsed = parsePaymentResult(result)
-                    (callbacks.remove(CallbackType.CONFIRM_CVC_ACTION) as? HyperCallback.Payment)?.fn?.invoke(
-                        parsed
-                    )
+                    (callbacks.remove(CallbackType.CONFIRM_CVC_ACTION) as? HyperCallback.Payment)
+                        ?.handler?.invoke(PaymentExitPayload(result))
                 }
 
                 else -> Log.i("HyperFragment", "notifyResult: unhandled type $type")
@@ -243,13 +251,20 @@ class HyperFragment : Fragment() {
         paymentToken: String,
         billing: String?,
         callback: ((PaymentResult) -> Unit)
+    ) = confirmCvcPayment(sdkAuthorization, paymentToken, billing, ResultHandler.typed(callback))
+
+    internal fun confirmCvcPayment(
+        sdkAuthorization: String,
+        paymentToken: String,
+        billing: String?,
+        callback: ResultHandler
     ) {
         UiThreadUtil.runOnUiThread {
             // One confirm at a time per widget; the JS reply resolves the slot.
             val registered =
                 callbacks.putIfAbsent(CallbackType.CONFIRM_CVC_ACTION, HyperCallback.Payment(callback)) == null
             if (!registered) {
-                callback.invoke(PaymentResult.Failed(
+                callback(PaymentResult.Failed(
                     Throwable("CVC payment already in progress for this widget").apply {
                         initCause(Throwable("ALREADY_IN_PROGRESS"))
                     }
@@ -268,7 +283,7 @@ class HyperFragment : Fragment() {
             }
             if (!pushed) {
                 callbacks.remove(CallbackType.CONFIRM_CVC_ACTION)
-                callback.invoke(PaymentResult.Failed(
+                callback(PaymentResult.Failed(
                     Throwable("The CVC widget has no React root.").apply {
                         initCause(Throwable("WIDGET_UNAVAILABLE"))
                     }
@@ -292,11 +307,23 @@ class HyperFragment : Fragment() {
         type?.let { putString("type", it) }
     }
 
+    /**
+     * True for a transient fragment the system recreated from saved state (its Activity was
+     * recreated, or the process restored). Its owner and callbacks lived in memory and are gone,
+     * so it removes itself instead of showing a sheet or widget whose result reaches nobody.
+     */
+    private var orphaned = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The OS can recreate this fragment after process death before the host app
         // initialised the SDK; initialize() is idempotent.
         activity?.application?.let(ReactNativeController::initialize)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null && arguments?.getBoolean(ARG_TRANSIENT) == true) {
+            orphaned = true
+            parentFragmentManager.beginTransaction().remove(this).commitAllowingStateLoss()
+            return
+        }
         rt.follow(requireActivity())
         registerEventBus()
     }
@@ -306,6 +333,7 @@ class HyperFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View? {
+        if (orphaned) return null
         val componentName = arguments?.getString("arg_component_name") ?: "hyperSwitch"
         val launchOptions = arguments?.getBundle("arg_launch_options")?.let { original ->
             Bundle(original).apply { getBundle("props")?.let { putBundle("props", Bundle(it)) } }
@@ -340,6 +368,7 @@ class HyperFragment : Fragment() {
 
     override fun onDestroyView() {
         try {
+            settlePending()
             super.onDestroyView()
             hyperSurface?.view?.let { SurfaceOwners.attach(it, null) }
             hyperSurface?.stop()
@@ -354,12 +383,36 @@ class HyperFragment : Fragment() {
 
     override fun onDestroy() {
         try {
+            settlePending()
             super.onDestroy()
             unRegisterEventBus()
             callbacks.clear()
             onExit = null
             paymentEventListener = null
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Fails what this surface still owes when it goes away without answering: its Activity was
+     * recreated or destroyed under it, or its owner removed it mid-flow. Every result path removes
+     * its callback first, so only unanswered requests remain. A widget's result listener is not a
+     * request and stays quiet; a sheet's is the presentation's completion.
+     */
+    private fun settlePending() {
+        val owed = listOfNotNull(
+            callbacks.remove(CallbackType.CONFIRM_ACTION),
+            callbacks.remove(CallbackType.CONFIRM_CVC_ACTION),
+            if (onExit == null) callbacks.remove(CallbackType.PAYMENT_RESULT) else null,
+        ).filterIsInstance<HyperCallback.Payment>()
+        if (owed.isEmpty()) return
+        val lost = PaymentExitPayload(SURFACE_LOST_RESULT)
+        owed.forEach {
+            try {
+                it.handler(lost)
+            } catch (e: Exception) {
+                Log.e("HyperFragment", "Error settling a pending callback", e)
+            }
         }
     }
 
@@ -407,9 +460,7 @@ class HyperFragment : Fragment() {
     @Subscribe
     fun onEvent(event: RedirectEvent) {
         unRegisterEventBus()
-        EventBus.getDefault()
-            .post(ChromeTabsDismissedEvent(event.message, event.resultType, event.isError))
-        startActivity(ChromeTabsManagerActivity.createDismissIntent(requireContext()))
+        InAppBrowserDismiss.dismiss(event) { requireContext() }
     }
 
     /** Hardware back for this surface: JS decides, the host falls back to the Activity's handler. */
@@ -421,17 +472,23 @@ class HyperFragment : Fragment() {
         private var mComponentName: String? = null
         private var mLaunchOptions: Bundle? = null
         private var mFabricEnabled: Boolean = false
+        private var mTransient: Boolean = false
 
         fun setComponentName(componentName: String?) = apply { mComponentName = componentName }
         fun setLaunchOptions(launchOptions: Bundle?) = apply { mLaunchOptions = launchOptions }
         fun setFabricEnabled(fabricEnabled: Boolean) = apply { mFabricEnabled = fabricEnabled }
+
+        /** Its result goes to callbacks held in memory: a copy the system restores removes itself. */
+        fun setTransient(transient: Boolean) = apply { mTransient = transient }
 
         fun build(): HyperFragment = HyperFragment().also { fragment ->
             fragment.arguments = Bundle().apply {
                 putString("arg_component_name", mComponentName)
                 putBundle("arg_launch_options", mLaunchOptions)
                 putBoolean("arg_fabric_enabled", mFabricEnabled)
+                putBoolean(ARG_TRANSIENT, mTransient)
             }
         }
     }
+
 }

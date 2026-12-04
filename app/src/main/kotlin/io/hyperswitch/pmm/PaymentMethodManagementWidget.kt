@@ -75,7 +75,7 @@ class PaymentMethodManagementWidget internal constructor(
             )
             return
         }
-        val tag = surfaceView?.rootViewTag ?: 0
+        val tag = surfaceView?.getRootViewTag() ?: 0
         if (tag <= 0) {
             onResult(notReady())
             return

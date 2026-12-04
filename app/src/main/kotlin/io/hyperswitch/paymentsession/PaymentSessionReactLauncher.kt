@@ -22,6 +22,7 @@ import io.hyperswitch.react.HyperActivity
 import io.hyperswitch.react.HyperFragment
 import io.hyperswitch.react.HyperReactRuntime
 import io.hyperswitch.react.ReactNativeController
+import io.hyperswitch.react.ResultHandler
 import io.hyperswitch.react.UpdateIntentReplyTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,7 +35,7 @@ import org.json.JSONObject
  */
 class PaymentSessionReactLauncher(
     private val activity: Activity,
-    hsConfig: HyperswitchBaseConfiguration? = null,
+    private val hsConfig: HyperswitchBaseConfiguration? = null,
 ) : SDKInterface, UpdateIntentReplyTarget {
 
     override var sessionConfig: PaymentSessionConfiguration? = null
@@ -55,6 +56,7 @@ class PaymentSessionReactLauncher(
     /** Numbers updateIntent calls so the surface can tell consecutive ones apart. */
     private var updateIntentSequence = 0
     private var savedPaymentMethods: Pair<HeadlessSurface, HeadlessAttempt>? = null
+    private var walletLaunch: WalletLaunch? = null
     private val launchOptions = LaunchOptions(activity, BuildConfig.VERSION_NAME, hsConfig)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -65,8 +67,17 @@ class PaymentSessionReactLauncher(
     override val sessionTag: Int?
         get() = prefetchSurface?.rootTag
 
-    /** One updateIntent in flight; identity-checked on finish so a stale terminal event cannot end a later attempt. */
-    private class UpdateIntentAttempt(val onResult: (Result<String>) -> Unit) {
+    /**
+     * One updateIntent in flight. JS replies name their [sequence], so a reply to an earlier
+     * attempt never decides this one; identity-checked on finish as well.
+     */
+    private class UpdateIntentAttempt(
+        val sequence: Int,
+        val authorizationProvider: (onAuthorization: (String) -> Unit) -> Unit,
+        val onResult: (Result<String>) -> Unit,
+    ) {
+        /** JS let the update start: the merchant has been asked for the new authorization. */
+        var started = false
         var authorization: String? = null
     }
 
@@ -149,11 +160,13 @@ class PaymentSessionReactLauncher(
     // ── Update intent ─────────────────────────────────────────────────────────
 
     /**
-     * Drives the prefetch surface through its props, not events: `init` marks the update
-     * (overlay on the session's other surfaces), asks the merchant for the new authorization,
-     * then `complete` carries the new credentials and the surface refetches and fans out in
-     * JS. There is no timer: the attempt ends with the JS reply, or with the native event
-     * that rules a reply out (the session closed or re-initialised). Config commits on success.
+     * Drives the prefetch surface through its props, not events: `init` asks the session's JS
+     * whether the update may start, which it may not while a payment of one of the session's
+     * surfaces is under way. Only once JS lets it start (overlay on the session's other
+     * surfaces) is the merchant asked for the new authorization; then `complete` carries the new
+     * credentials and the surface refetches and fans out in JS. There is no timer: the attempt
+     * ends with a JS reply, or with the native event that rules a reply out (the session closed
+     * or re-initialised). Config commits on success.
      */
     override fun updateIntent(
         authorizationProvider: (onAuthorization: (String) -> Unit) -> Unit,
@@ -171,14 +184,17 @@ class PaymentSessionReactLauncher(
                 onResult(Result.failure(failure(code, message)))
                 return@post
             }
-            val attempt = UpdateIntentAttempt(onResult)
-            updateIntentAttempt = attempt
             updateIntentSequence += 1
+            updateIntentAttempt = UpdateIntentAttempt(updateIntentSequence, authorizationProvider, onResult)
             pushUpdateIntent("init", configuration = null)
+        }
+    }
 
-            authorizationProvider { auth ->
-                mainHandler.post { refetch(auth, attempt) }
-            }
+    /** JS let [attempt] start: ask the merchant for the new authorization. */
+    private fun start(attempt: UpdateIntentAttempt) {
+        attempt.started = true
+        attempt.authorizationProvider { auth ->
+            mainHandler.post { refetch(auth, attempt) }
         }
     }
 
@@ -227,15 +243,27 @@ class PaymentSessionReactLauncher(
     }
 
     private fun handleUpdateIntentReply(type: String, resultJson: String) {
-        if (type != "UPDATE_INTENT_COMPLETE_RETURNED") return
         val attempt = updateIntentAttempt ?: return
-        val auth = attempt.authorization ?: ""
-        val result = parseUpdateIntentResult(resultJson, auth)
-        if (result.isSuccess) {
-            sessionConfig = PaymentSessionConfiguration(auth)
-            savedPaymentMethods?.second?.sdkAuthorization = auth
+        val answered = runCatching { JSONObject(resultJson).optInt("attempt", -1) }.getOrDefault(-1)
+        // A reply names its attempt. The crash fallback's names none, and ends the one in flight.
+        if (answered != -1 && answered != attempt.sequence) return
+        when (type) {
+            "UPDATE_INTENT_INIT_RETURNED" -> {
+                if (attempt.started) return
+                val verdict = parseUpdateIntentResult(resultJson, "")
+                // Refused (a payment is under way): JS raised no overlay, so there is none to lower.
+                if (verdict.isFailure) finish(attempt, verdict) else start(attempt)
+            }
+            "UPDATE_INTENT_COMPLETE_RETURNED" -> {
+                val auth = attempt.authorization ?: ""
+                val result = parseUpdateIntentResult(resultJson, auth)
+                if (result.isSuccess) {
+                    sessionConfig = PaymentSessionConfiguration(auth)
+                    savedPaymentMethods?.second?.sdkAuthorization = auth
+                }
+                finish(attempt, result)
+            }
         }
-        finish(attempt, result)
     }
 
     private fun finish(attempt: UpdateIntentAttempt, result: Result<String>) {
@@ -313,6 +341,7 @@ class PaymentSessionReactLauncher(
                 sessionConfig?.sdkAuthorization ?: "",
                 onHandler,
                 updating = { updateIntentAttempt != null },
+                redirectHost = activity,
             )
             savedPaymentMethods?.let { (surface, previous) ->
                 previous.cancel()
@@ -322,6 +351,87 @@ class PaymentSessionReactLauncher(
                 activity.applicationContext, runtime.reactHost, bundle, attempt
             ) to attempt
         }
+    }
+
+    // ── Google Pay widget ─────────────────────────────────────────────────────
+
+    /** Whether this device can pay with Google Pay at all; [callback] runs once, on the main thread. */
+    fun canMakePayment(callback: (Boolean) -> Unit) {
+        runOnMain { GooglePayReadiness.check(activity.applicationContext, hsConfig?.publishableKey, callback) }
+    }
+
+    /**
+     * Whether Google Pay can pay for this session's payment: its payment methods list enables
+     * Google Pay and the backend returned a Google Pay session for it. [callback] runs on the main
+     * thread once that data has loaded; false once the session is closed.
+     */
+    fun isGooglePaySupported(callback: (Boolean) -> Unit) {
+        runOnMain {
+            if (closed) return@runOnMain callback(false)
+            val check = WalletSupportCheck(callback)
+            check.start(startWalletSurface(check, confirm = false))
+        }
+    }
+
+    /**
+     * Pays for this session's payment with Google Pay. [resultHandler] runs once, on the main
+     * thread. A launch on a device that cannot pay with Google Pay, or while another launch or an
+     * intent update is in progress, fails at once.
+     */
+    fun launchGooglePay(resultHandler: (PaymentResult) -> Unit) = launchGooglePay(ResultHandler.typed(resultHandler))
+
+    /** Pass-through [launchGooglePay]: the bundle's raw result JSON out. */
+    internal fun launchGooglePayRaw(resultHandler: (String) -> Unit) = launchGooglePay(ResultHandler.raw(resultHandler))
+
+    private fun launchGooglePay(resultHandler: ResultHandler) {
+        runOnMain {
+            if (closed) {
+                return@runOnMain resultHandler(PaymentResult.Failed(failure("SESSION_CLOSED", "The payment session was closed")))
+            }
+            GooglePayReadiness.check(activity.applicationContext, hsConfig?.publishableKey) { canPay ->
+                if (!canPay) {
+                    return@check resultHandler(
+                        PaymentResult.Failed(failure("GOOGLE_PAY_UNAVAILABLE", "This device cannot pay with Google Pay"))
+                    )
+                }
+                // Read after the check, which may outlast the session.
+                if (closed) {
+                    return@check resultHandler(PaymentResult.Failed(failure("SESSION_CLOSED", "The payment session was closed")))
+                }
+                if (updateIntentAttempt != null) {
+                    // The confirm would pay the intent that is being replaced.
+                    return@check resultHandler(
+                        PaymentResult.Failed(failure("UPDATE_IN_PROGRESS", "An intent update is in progress; launch after it completes"))
+                    )
+                }
+                if (walletLaunch != null) {
+                    return@check resultHandler(
+                        PaymentResult.Failed(failure("ALREADY_IN_PROGRESS", "A Google Pay payment is already in progress for this session"))
+                    )
+                }
+                val launch = WalletLaunch(activity, ResultHandler { payload ->
+                    walletLaunch = null
+                    resultHandler(payload)
+                })
+                walletLaunch = launch
+                launch.start(startWalletSurface(launch, confirm = true))
+            }
+        }
+    }
+
+    /**
+     * Main thread. Starts a wallet-widget surface for one call, on the session's current payment.
+     * With [confirm], its first props ask for the payment.
+     */
+    private fun startWalletSurface(owner: Any, confirm: Boolean): HeadlessSurface {
+        val props = launchOptions.getBundle(activity.applicationContext, sessionConfig, null, emptyList())
+        props.getBundle("props")?.apply {
+            // getBundle hardcodes type=payment.
+            putString("type", "walletWidget")
+            if (confirm) putBundle("widgetConfirm", Bundle().apply { putInt("attempt", 1) })
+        }
+        stampSessionTag(props)
+        return HeadlessSurface.start(activity.applicationContext, runtime.reactHost, props, owner)
     }
 
     // ── Sheet ─────────────────────────────────────────────────────────────────
@@ -343,7 +453,7 @@ class PaymentSessionReactLauncher(
     ): Boolean {
         val bundle = launchOptions.getBundle(sessionConfig, configuration, subscribedEvents)
         applyFonts(configuration, bundle)
-        return presentSheet(bottomInsetToDIPFromPixel(bundle), eventListener, onResult)
+        return presentSheet(bottomInsetToDIPFromPixel(bundle), eventListener, onResult?.let { ResultHandler.typed(it) })
     }
 
     override fun presentSheet(
@@ -351,6 +461,21 @@ class PaymentSessionReactLauncher(
         subscribedEvents: List<String>,
         eventListener: PaymentEventListener?,
         onResult: ((PaymentResult) -> Unit)?,
+    ): Boolean = presentSheetFromMap(configurationMap, subscribedEvents, eventListener, onResult?.let { ResultHandler.typed(it) })
+
+    /** Pass-through both ways: a raw configuration map in, and the bundle's raw result JSON out. */
+    internal fun presentSheetRaw(
+        configurationMap: Map<String, Any?>,
+        subscribedEvents: List<String>,
+        eventListener: PaymentEventListener?,
+        onResult: (String) -> Unit,
+    ): Boolean = presentSheetFromMap(configurationMap, subscribedEvents, eventListener, ResultHandler.raw(onResult))
+
+    private fun presentSheetFromMap(
+        configurationMap: Map<String, Any?>,
+        subscribedEvents: List<String>,
+        eventListener: PaymentEventListener?,
+        onResult: ResultHandler?,
     ): Boolean {
         val bundle = launchOptions.getBundleWithHyperParams(configurationMap, subscribedEvents)
         return presentSheet(bottomInsetToDIPFromPixel(bundle), eventListener, onResult)
@@ -359,8 +484,19 @@ class PaymentSessionReactLauncher(
     private fun presentSheet(
         bundle: Bundle,
         eventListener: PaymentEventListener?,
-        onResult: ((PaymentResult) -> Unit)?,
+        onResult: ResultHandler?,
     ): Boolean {
+        // A transaction on a destroyed Activity's FragmentManager is dropped without a word, and
+        // the completion with it.
+        val refusal = when {
+            activity.isFinishing || activity.isDestroyed -> "ACTIVITY_UNAVAILABLE" to "The session's Activity is no longer running"
+            closed -> "SESSION_CLOSED" to "The payment session was closed"
+            else -> null
+        }
+        if (refusal != null) {
+            onResult?.invoke(PaymentResult.Failed(failure(refusal.first, refusal.second)))
+            return false
+        }
         stampSessionTag(bundle)
         if (activity is DefaultHardwareBackBtnHandler && activity is FragmentActivity) {
             // The fragment owns this presentation: its root view carries it, so the JS exit
@@ -369,6 +505,7 @@ class PaymentSessionReactLauncher(
                 .setComponentName("hyperSwitch")
                 .setLaunchOptions(bundle)
                 .setFabricEnabled(true)
+                .setTransient(true)
                 .build()
             onResult?.let { fragment.setOnPaymentResult(it) }
             eventListener?.let { fragment.setOnEventCallback(it) }
@@ -385,8 +522,8 @@ class PaymentSessionReactLauncher(
             return true
         } else {
             // An Intent cannot carry the completion; HyperActivity resolves through the
-            // one-shot manager instead of an owner.
-            onResult?.let { PaymentSheetCallbackManager.setCallback(it, false) }
+            // one-shot manager instead of an owner, which hands on the parsed result only.
+            onResult?.let { handler -> PaymentSheetCallbackManager.setCallback({ handler(it) }, false) }
             activity.startActivity(
                 Intent(
                     activity.applicationContext,
@@ -412,6 +549,8 @@ class PaymentSessionReactLauncher(
                 surface.stop()
             }
             savedPaymentMethods = null
+            walletLaunch?.stop("SESSION_CLOSED", "The payment session was closed")
+            walletLaunch = null
             prefetchSurface?.stop()
             prefetch = null
         }
