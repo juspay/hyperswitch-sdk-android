@@ -5,11 +5,13 @@ import io.hyperswitch.PaymentEventSubscriptionBuilder
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsession.DefaultPaymentSessionLauncher
+import io.hyperswitch.paymentsession.GooglePayReadiness
 import io.hyperswitch.paymentsession.PaymentSessionHandler
 import io.hyperswitch.paymentsession.PaymentSessionLauncher
 import io.hyperswitch.paymentsession.SavedPaymentMethodsConfiguration
 import io.hyperswitch.paymentsheet.PaymentSheet
 import io.hyperswitch.paymentsheet.PaymentResult
+import io.hyperswitch.react.toExitJson
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -117,6 +119,20 @@ class PaymentSession internal constructor(
         paymentSessionLauncher.presentPaymentSheet(configurationMap, subscribe, resultCallback)
     }
 
+    /** Pass-through both ways: a raw configuration map in, and the bundle's raw result JSON out. */
+    internal fun presentPaymentSheetRaw(
+        configurationMap: Map<String, Any?>,
+        subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null,
+        resultCallback: (String) -> Unit
+    ) {
+        val launcher = paymentSessionLauncher as? DefaultPaymentSessionLauncher
+        if (launcher == null) {
+            paymentSessionLauncher.presentPaymentSheet(configurationMap, subscribe) { resultCallback(it.toExitJson()) }
+            return
+        }
+        launcher.presentPaymentSheetRaw(configurationMap, subscribe, resultCallback)
+    }
+
     @JvmSynthetic
     suspend fun getCustomerSavedPaymentMethods(
         configuration: SavedPaymentMethodsConfiguration? = null,
@@ -136,6 +152,81 @@ class PaymentSession internal constructor(
     ) {
         paymentSessionLauncher.getCustomerSavedPaymentMethods(configuration, savedPaymentMethodCallback)
     }
+
+    /**
+     * Whether this device can pay with Google Pay at all, whatever the payment: Google Play
+     * services are available and Google Pay is ready to pay with a card. [isGooglePaySupported]
+     * tells whether this payment takes Google Pay.
+     *
+     * @param callback Invoked once, on the main thread.
+     */
+    fun canMakePayment(callback: (Boolean) -> Unit) {
+        (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.canMakePayment(callback) ?: callback(false)
+    }
+
+    @JvmSynthetic
+    suspend fun canMakePayment(): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            canMakePayment { if (continuation.isActive) continuation.resume(it) }
+        }
+
+    /**
+     * Whether Google Pay can pay for this session's payment: its payment methods list enables
+     * Google Pay and the backend returned a Google Pay session for it.
+     *
+     * @param callback Invoked once, on the main thread, when that data has loaded.
+     */
+    fun isGooglePaySupported(callback: (Boolean) -> Unit) {
+        (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.isGooglePaySupported(callback) ?: callback(false)
+    }
+
+    @JvmSynthetic
+    suspend fun isGooglePaySupported(): Boolean =
+        suspendCancellableCoroutine { continuation ->
+            isGooglePaySupported { if (continuation.isActive) continuation.resume(it) }
+        }
+
+    /**
+     * The `allowedPaymentMethods` JSON Google's `PayButton` is drawn from:
+     * `ButtonOptions.newBuilder().setAllowedPaymentMethods(googlePayAllowedPaymentMethods)`.
+     * The payment itself uses the list in the session's Google Pay data.
+     */
+    val googlePayAllowedPaymentMethods: String
+        get() = GooglePayReadiness.ALLOWED_PAYMENT_METHODS
+
+    /**
+     * Pays for this session's payment with Google Pay. A launch on a device that cannot pay with
+     * Google Pay ([canMakePayment]), or while another launch or an intent update is in progress,
+     * fails at once.
+     *
+     * @param resultCallback Invoked once, on the main thread.
+     */
+    fun launchGooglePay(resultCallback: (PaymentResult) -> Unit) {
+        val launcher = paymentSessionLauncher as? DefaultPaymentSessionLauncher
+        if (launcher == null) {
+            resultCallback(
+                PaymentResult.Failed(Throwable("Google Pay is not supported by this session").apply { initCause(Throwable("NOT_SUPPORTED")) })
+            )
+            return
+        }
+        launcher.launchGooglePay(resultCallback)
+    }
+
+    /** Pass-through [launchGooglePay]: the bundle's raw result JSON out. */
+    internal fun launchGooglePayRaw(resultCallback: (String) -> Unit) {
+        val launcher = paymentSessionLauncher as? DefaultPaymentSessionLauncher
+        if (launcher == null) {
+            launchGooglePay { resultCallback(it.toExitJson()) }
+            return
+        }
+        launcher.launchGooglePayRaw(resultCallback)
+    }
+
+    @JvmSynthetic
+    suspend fun launchGooglePay(): PaymentResult =
+        suspendCancellableCoroutine { continuation ->
+            launchGooglePay { if (continuation.isActive) continuation.resume(it) }
+        }
 
     fun getPublishableKey(): String {
         return publishableKey ?: ""

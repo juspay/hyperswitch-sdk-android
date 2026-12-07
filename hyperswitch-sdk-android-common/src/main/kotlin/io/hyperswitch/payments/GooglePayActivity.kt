@@ -2,89 +2,113 @@ package io.hyperswitch.payments
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.ResultReceiver
 import com.google.android.gms.wallet.AutoResolveHelper
 import com.google.android.gms.wallet.PaymentData
 import org.json.JSONException
 import org.json.JSONObject
 import java.util.Locale
 
+/**
+ * Shows Google's sheet for one launch of [GooglePayCallbackManager] and answers that launch, through
+ * the receiver its Intent carries, exactly once however the activity ends.
+ */
 class GooglePayActivity : Activity() {
 
     private val gPayRequestCode = 1212
-    private lateinit var model: GooglePayViewModel
+    private var receiver: ResultReceiver? = null
+    private var answered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        model = GooglePayViewModel(applicationContext)
+        receiver = resultReceiver()
 
-        val gPayRequestString = intent.getStringExtra("googlePayRequest")
-        if (gPayRequestString.isNullOrBlank() || gPayRequestString == "null") {
-            handleError("Failure")
+        // Recreated while Google's sheet is up: its result still arrives in onActivityResult.
+        if (savedInstanceState != null) return
+        // Nobody to answer: there is no one to pay for.
+        if (receiver == null) {
+            finish()
             return
         }
 
         val gPayRequest = try {
-            JSONObject(gPayRequestString)
-        } catch (error: JSONException) {
+            JSONObject(intent.getStringExtra(GooglePayCallbackManager.EXTRA_REQUEST) ?: "")
+        } catch (_: JSONException) {
             handleError("Failure")
             return
         }
-        var isReadyToPayJson: JSONObject? = null
-        var environment = "TEST" // Default Value is TEST in capitals
-        if (gPayRequest.has("paymentDataRequest") && gPayRequest.has("environment")) {
-            isReadyToPayJson = gPayRequest.getJSONObject("paymentDataRequest")
-            environment = gPayRequest.getString("environment").uppercase(Locale.ROOT)
+        if (!gPayRequest.has("paymentDataRequest") || !gPayRequest.has("environment")) {
+            handleError("Failure")
+            return
         }
 
-        if (isReadyToPayJson != null) {
-            model.fetchCanUseGooglePay(isReadyToPayJson, environment)
-        }
-
-        if (gPayRequest.has("paymentDataRequest")) {
-            requestPayment(gPayRequest.getJSONObject("paymentDataRequest"))
-        } else {
+        try {
+            val paymentDataRequest = gPayRequest.getJSONObject("paymentDataRequest")
+            val environment = gPayRequest.getString("environment").uppercase(Locale.ROOT)
+            val model = GooglePayViewModel(applicationContext)
+            model.fetchCanUseGooglePay(paymentDataRequest, environment)
+            // Google's sheet answers through onActivityResult with gPayRequestCode.
+            AutoResolveHelper.resolveTask(
+                model.getLoadPaymentDataTask(paymentDataRequest),
+                this,
+                gPayRequestCode,
+            )
+        } catch (_: Exception) {
             handleError("Failure")
         }
     }
 
-    private fun requestPayment(paymentDataRequestJson: JSONObject) {
-        val task = model.getLoadPaymentDataTask(paymentDataRequestJson)
-
-        // Calling GPay UI for Payment with gPayRequestCode for onActivityResult
-        AutoResolveHelper.resolveTask(task, this, gPayRequestCode)
-    }
-
     private fun handlePaymentSuccess(paymentData: PaymentData) {
-        GooglePayCallbackManager.executeCallback(mutableMapOf<String, String?>().apply {
+        answer(mutableMapOf<String, String?>().apply {
             try {
                 put("paymentMethodData", JSONObject(paymentData.toJson()).toString())
             } catch (error: JSONException) {
                 put("error", error.message)
             }
         })
-        finish()
     }
 
     private fun handleError(message: String) {
-        GooglePayCallbackManager.executeCallback(mutableMapOf<String, String?>().apply {
-            put("error", message)
-        })
-        finish()
+        answer(mapOf("error" to message))
+    }
+
+    private fun answer(data: Map<String, String?>) {
+        send(data)
+        if (!isFinishing) finish()
+    }
+
+    private fun send(data: Map<String, String?>) {
+        if (answered) return
+        answered = true
+        receiver?.send(RESULT_OK, Bundle().apply { data.forEach { (key, value) -> putString(key, value) } })
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != gPayRequestCode) return
 
-        if (requestCode == gPayRequestCode) {
-            when (resultCode) {
-                RESULT_OK -> data?.let { intent ->
-                    PaymentData.getFromIntent(intent)?.let(::handlePaymentSuccess)
-                }
-
-                RESULT_CANCELED -> handleError("Cancel")
-                else -> handleError("Failure")
-            }
+        val paymentData = if (resultCode == RESULT_OK) data?.let(PaymentData::getFromIntent) else null
+        when {
+            paymentData != null -> handlePaymentSuccess(paymentData)
+            resultCode == RESULT_CANCELED -> handleError("Cancel")
+            else -> handleError("Failure")
         }
     }
+
+    override fun onDestroy() {
+        // Closed without a result, e.g. back pressed before Google's sheet appeared. A recreated
+        // activity is not finishing, and its successor answers instead.
+        if (isFinishing) send(mapOf("error" to "Cancel"))
+        super.onDestroy()
+    }
+
+    private fun resultReceiver(): ResultReceiver? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(GooglePayCallbackManager.EXTRA_RESULT_RECEIVER, ResultReceiver::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(GooglePayCallbackManager.EXTRA_RESULT_RECEIVER)
+        }
 }

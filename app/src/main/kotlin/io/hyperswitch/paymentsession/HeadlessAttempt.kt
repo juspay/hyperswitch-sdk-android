@@ -1,11 +1,14 @@
 package io.hyperswitch.paymentsession
 
+import android.app.Activity
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Callback
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import io.hyperswitch.paymentsheet.PaymentResult
+import io.hyperswitch.react.PaymentExitPayload
+import io.hyperswitch.react.ResultHandler
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -21,12 +24,16 @@ internal class HeadlessAttempt(
     /** Builds the map handed to the JS callback; tests substitute a JVM-only map. */
     private val newMap: () -> WritableMap = { Arguments.createMap() },
     private val updating: () -> Boolean = { false },
+    /** Activity a redirect during a confirm returns to; null leaves redirects to what is on screen. */
+    redirectHost: Activity? = null,
 ) {
+
+    private val redirectReturn = redirectHost?.let(::RedirectReturn)
 
     /** The latest confirm callback JS registered; taken, not read, by [confirm]. */
     private val jsCallback = AtomicReference<Callback?>(null)
     private val handlerDelivered = AtomicBoolean(false)
-    private val pendingResult = AtomicReference<((PaymentResult) -> Unit)?>(null)
+    private val pendingResult = AtomicReference<ResultHandler?>(null)
     private val refusal = AtomicReference<PaymentResult?>(null)
 
     internal fun isUpdating(): Boolean = updating()
@@ -48,7 +55,7 @@ internal class HeadlessAttempt(
         }
     }
 
-    fun confirm(paymentToken: String, cvc: String?, resultHandler: (PaymentResult) -> Unit) {
+    fun confirm(paymentToken: String, cvc: String?, resultHandler: ResultHandler) {
         refusal.get()?.let { resultHandler(it); return }
         if (updating()) {
             resultHandler(failed("An intent update is in progress; confirm after it completes", "UPDATE_IN_PROGRESS"))
@@ -65,6 +72,7 @@ internal class HeadlessAttempt(
             resultHandler(failed("The saved payment methods are not ready to confirm", "NOT_INITIALISED"))
             return
         }
+        redirectReturn?.await()
         try {
             callback.invoke(newMap().apply {
                 putString("paymentToken", paymentToken)
@@ -72,19 +80,36 @@ internal class HeadlessAttempt(
                 putString("sdkAuthorization", sdkAuthorization)
             })
         } catch (_: Exception) {
+            redirectReturn?.release()
             pendingResult.set(null)
             resultHandler(failed("The saved payment methods are not ready to confirm", "NOT_INITIALISED"))
         }
     }
 
-    fun onExit(result: PaymentResult) {
-        pendingResult.getAndSet(null)?.invoke(result)
+    fun onExit(payload: PaymentExitPayload) {
+        redirectReturn?.release()
+        pendingResult.getAndSet(null)?.invoke(payload)
     }
 
-    fun cancel() {
-        val cancelled = failed("The saved payment methods session was replaced or closed", "CANCELLED")
-        refuseConfirms(cancelled)
-        onExit(cancelled)
+    fun cancel() = refuse(failed("The saved payment methods session was replaced or closed", "CANCELLED"))
+
+    /**
+     * Ends this surface: a pending confirm and every later one fail with [result], and a merchant
+     * still waiting for the handler gets one whose methods carry the error, so no request is left
+     * unanswered.
+     */
+    private fun refuse(result: PaymentResult) {
+        refuseConfirms(result)
+        redirectReturn?.release()
+        pendingResult.getAndSet(null)?.invoke(result)
+        if (handlerDelivered.compareAndSet(false, true)) {
+            val error = (result as? PaymentResult.Failed)?.throwable
+            val failure = newMap().apply {
+                putString("code", error?.cause?.message ?: "CANCELLED")
+                putString("message", error?.message ?: "The saved payment methods session ended")
+            }
+            onHandler(PaymentSessionHandlerImpl(this, failure, failure, Arguments.createArray()))
+        }
     }
 
     private fun failed(message: String, code: String) =

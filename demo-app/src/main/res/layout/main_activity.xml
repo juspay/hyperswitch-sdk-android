@@ -76,6 +76,14 @@
             android:enabled="false"
             android:text="@string/btn_confirm_last_used" />
 
+        <com.google.android.gms.wallet.button.PayButton
+            android:id="@+id/googlePayButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginTop="10dp"
+            android:visibility="gone" />
+
         <!-- ── Status ───────────────────────────────────────────────────── -->
         <TextView
             android:id="@+id/resultText"

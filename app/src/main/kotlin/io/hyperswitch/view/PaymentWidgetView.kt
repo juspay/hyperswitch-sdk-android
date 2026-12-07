@@ -24,6 +24,8 @@ import io.hyperswitch.paymentsheet.PaymentSheet
 import io.hyperswitch.paymentsheet.PaymentMessageActions
 import io.hyperswitch.react.HyperFragment
 import io.hyperswitch.react.ReactNativeController
+import io.hyperswitch.react.PaymentExitPayload
+import io.hyperswitch.react.ResultHandler
 
 import kotlin.math.abs
 
@@ -57,7 +59,7 @@ class PaymentWidgetView : FrameLayout {
     private var sdkAuthorization: String = ""
     private var hsConfig: HyperswitchBaseConfiguration? = null
 
-    private var resultListener: PaymentResultListener? = null
+    private var resultHandler: ResultHandler? = null
 
     /** Identity of the session this widget belongs to (its prefetch root tag); null when unbound. */
     private var sessionTag: Int? = null
@@ -167,12 +169,17 @@ class PaymentWidgetView : FrameLayout {
 
     /** Native / coroutine path - caller passes a PaymentResultListener */
     fun onPaymentResult(listener: PaymentResultListener) {
-        resultListener = listener
+        resultHandler = ResultHandler.typed(listener::onPaymentResult)
+    }
+
+    /** Pass-through path: a handler that can take the bundle's raw result. */
+    internal fun onPaymentResult(handler: ResultHandler) {
+        resultHandler = handler
     }
 
     /** RN bridge path - converts PaymentResult to ReadableMap before invoking Callback */
     fun onPaymentResult(callback: Callback) {
-        resultListener = PaymentResultListener { result ->
+        resultHandler = ResultHandler.typed { result ->
             val args = Arguments.createMap()
             when (result) {
                 is PaymentResult.Completed -> {
@@ -195,9 +202,8 @@ class PaymentWidgetView : FrameLayout {
         }
     }
 
-    /** Dispatches the result to the registered listener */
-    private fun dispatchResult(result: PaymentResult) {
-        resultListener?.onPaymentResult(result)
+    private fun dispatchResult(payload: PaymentExitPayload) {
+        resultHandler?.invoke(payload)
     }
 
     fun onPaymentConfirmButtonClick(
@@ -264,7 +270,9 @@ class PaymentWidgetView : FrameLayout {
         return bundle
     }
 
-    fun confirmPayment(callback: (PaymentResult) -> Unit) {
+    fun confirmPayment(callback: (PaymentResult) -> Unit) = confirmPayment(ResultHandler.typed(callback))
+
+    internal fun confirmPayment(callback: ResultHandler) {
         val fragment = this.fragment ?: return callback(noRoot())
         val sessionConfig = sdkAuthorization.takeIf { requiresSession && it.isNotEmpty() }
             ?.let { PaymentSessionConfiguration(it).toBundle() }
@@ -277,9 +285,31 @@ class PaymentWidgetView : FrameLayout {
         paymentToken: String,
         billing: String?,
         callback: (PaymentResult) -> Unit
+    ) = confirmCvcPayment(sdkAuthorization, paymentToken, billing, ResultHandler.typed(callback))
+
+    internal fun confirmCvcPayment(
+        sdkAuthorization: String,
+        paymentToken: String,
+        billing: String?,
+        callback: ResultHandler
     ) {
         val fragment = this.fragment ?: return callback(noRoot())
         fragment.confirmCvcPayment(sdkAuthorization, paymentToken, billing, callback)
+    }
+
+    /**
+     * An id for the fragment container. The FragmentManager finds a container by id in the whole
+     * window, and React Native gives its views their React tags as ids: small integers, as
+     * [View.generateViewId] hands out too. A container sharing an id with a React view gets the
+     * fragment attached inside that view, and the widget's own area stays empty. So the generated
+     * id is moved to the top of its range, which React tags do not reach in practice.
+     */
+    private fun containerId(window: View?): Int {
+        var id: Int
+        do {
+            id = 0x00F00000 or (View.generateViewId() and 0x000FFFFF)
+        } while (window?.findViewById<View>(id) != null)
+        return id
     }
 
     private fun noRoot(): PaymentResult = PaymentResult.Failed(
@@ -309,12 +339,12 @@ class PaymentWidgetView : FrameLayout {
 
         val tag = fragmentTag
         val fragment = HyperFragment.Builder().setComponentName("hyperSwitch")
-            .setLaunchOptions(this.getLaunchOptions()).build()
+            .setLaunchOptions(this.getLaunchOptions()).setTransient(true).build()
         this.setFragment(fragment)
 
         // The fragment is this view's own; the FragmentManager already tracks it by tag.
         val frameLayout = FrameLayout(activity).apply {
-            id = View.generateViewId()
+            id = containerId(activity.window?.decorView)
             layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
         }
         this.addView(frameLayout, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -342,7 +372,7 @@ class PaymentWidgetView : FrameLayout {
 
             frameLayout.post { fragment.view?.requestLayout() }
         }
-        this.fragment?.setOnPaymentResult(::dispatchResult)
+        this.fragment?.setOnPaymentResult(ResultHandler(::dispatchResult))
         this.fragment?.setOnPaymentConfirmButtonClick(::dispatchConfirmTriggered)
         onEventCallback?.let { this.fragment?.setOnEventCallback(it) }
         this.fragment?.setOnMessageAction { method, type, index, text ->

@@ -37,7 +37,7 @@ class Utils {
             val newReactNativeFragmentSheet = HyperFragment.Builder()
               .setComponentName("hyperSwitch")
               .setLaunchOptions(getLaunchOptions(request, message, context))
-              .setFabricEnabled(BuildConfig.IS_NEW_ARCHITECTURE_ENABLED)
+              .setFabricEnabled(true)
               .build()
             transaction.replace(android.R.id.content, newReactNativeFragmentSheet, "paymentSheet").commitAllowingStateLoss()
           } else {
@@ -47,7 +47,7 @@ class Utils {
           val reactNativeFragmentCard = HyperFragment.Builder()
             .setComponentName("hyperSwitch")
             .setLaunchOptions(getLaunchOptions(request, message, context))
-            .setFabricEnabled(BuildConfig.IS_NEW_ARCHITECTURE_ENABLED)
+            .setFabricEnabled(true)
             .build()
           transaction.add(id ?: android.R.id.content, reactNativeFragmentCard, "cardForm").commitAllowingStateLoss()
         }

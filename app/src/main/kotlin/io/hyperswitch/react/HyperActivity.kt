@@ -6,8 +6,6 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactHost
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
-import com.proyecto26.inappbrowser.ChromeTabsDismissedEvent
-import com.proyecto26.inappbrowser.ChromeTabsManagerActivity
 import io.hyperswitch.redirect.RedirectEvent
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -29,14 +27,7 @@ class HyperActivity : ReactActivity() {
     @Subscribe
     fun onEvent(event: RedirectEvent) {
         unRegisterEventBus()
-        EventBus.getDefault().post(
-            ChromeTabsDismissedEvent(
-                event.message,
-                event.resultType,
-                event.isError
-            )
-        )
-        startActivity(ChromeTabsManagerActivity.createDismissIntent(applicationContext))
+        InAppBrowserDismiss.dismiss(event) { this }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
