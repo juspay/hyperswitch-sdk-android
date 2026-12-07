@@ -24,7 +24,7 @@ internal class HeadlessSurface private constructor(
 
     /** Allocated when the view is created, so valid before the surface has started. */
     val rootTag: Int
-        get() = view.rootViewTag
+        get() = view.getRootViewTag()
 
     /** Resolves once React is running this surface, which implies the host is up. */
     suspend fun awaitStarted() {
@@ -37,7 +37,16 @@ internal class HeadlessSurface private constructor(
         surface.updateInitProps(props)
     }
 
+    /**
+     * Keeps [owner] alive while this surface runs: for a call that nothing else holds. The host
+     * holds the running surface and its view; the owner tag alone is a weak reference.
+     */
+    fun hold(owner: Any) {
+        view.tag = owner
+    }
+
     fun stop() {
+        view.tag = null
         SurfaceOwners.attach(view, null)
         surface.stop()
         surface.detach()

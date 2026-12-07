@@ -52,6 +52,11 @@ class HyperswitchBoundElement internal constructor(
         element.onPaymentResult(onResult)
     }
 
+    /** Pass-through [onPaymentResult]: the bundle's raw result JSON out. */
+    internal fun onPaymentResultRaw(onResult: (String) -> Unit) {
+        element.onPaymentResultRaw(onResult)
+    }
+
     fun onPaymentConfirmButtonClick(
         onConfirmButtonClick:
             (data: PaymentRequestData?,
@@ -69,6 +74,11 @@ class HyperswitchBoundElement internal constructor(
 
     fun confirmPayment(onResult: (PaymentResult) -> Unit) {
         element.confirmPayment(onResult)
+    }
+
+    /** Pass-through [confirmPayment]: the bundle's raw result JSON out. */
+    internal fun confirmPaymentRaw(onResult: (String) -> Unit) {
+        element.confirmPaymentRaw(onResult)
     }
 
     fun destroy() {

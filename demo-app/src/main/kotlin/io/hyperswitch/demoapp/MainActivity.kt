@@ -15,6 +15,8 @@ import androidx.lifecycle.lifecycleScope
 import com.github.kittinunf.fuel.Fuel.reset
 import com.github.kittinunf.fuel.core.FuelError
 import com.github.kittinunf.fuel.core.Handler
+import com.google.android.gms.wallet.button.ButtonOptions
+import com.google.android.gms.wallet.button.PayButton
 import io.hyperswitch.PaymentEventData
 import io.hyperswitch.model.CustomEndpointConfiguration
 import io.hyperswitch.model.HyperswitchConfiguration
@@ -230,6 +232,7 @@ class MainActivity : AppCompatActivity(), HyperInterface {
     /** Called on the main thread once [paymentSession] is fully initialised. */
     private fun onSessionReady() {
         setButtonsEnabled(launch = true, confirm = false)
+        paymentSession?.let(::showGooglePayButton)
 
         paymentSession?.getCustomerSavedPaymentMethods { handler ->
             val text = handler.getCustomerLastUsedPaymentMethodData().fold(
@@ -245,6 +248,24 @@ class MainActivity : AppCompatActivity(), HyperInterface {
                 findViewById<View>(R.id.confirmButton).setOnClickListener {
                     handler.confirmWithCustomerLastUsedPaymentMethod { handleResult(it) }
                 }
+            }
+        }
+    }
+
+    /** Google's own button, shown when this device and this payment can use Google Pay. */
+    private fun showGooglePayButton(session: PaymentSession) {
+        val button = findViewById<PayButton>(R.id.googlePayButton)
+        button.visibility = View.GONE
+
+        lifecycleScope.launch {
+            if (session.canMakePayment() && session.isGooglePaySupported()) {
+                button.initialize(
+                    ButtonOptions.newBuilder()
+                        .setAllowedPaymentMethods(session.googlePayAllowedPaymentMethods)
+                        .build()
+                )
+                button.setOnClickListener { session.launchGooglePay(::handleResult) }
+                button.visibility = View.VISIBLE
             }
         }
     }

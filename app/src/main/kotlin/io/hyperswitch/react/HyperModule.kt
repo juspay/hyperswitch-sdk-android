@@ -1,15 +1,12 @@
 package io.hyperswitch.react
 
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
-import android.view.View
-import android.view.ViewGroup
 import androidx.fragment.app.FragmentActivity
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Callback
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableType
 import com.facebook.react.bridge.WritableMap
 import io.hyperswitch.BuildConfig
 import io.hyperswitch.payments.GooglePayCallbackManager
@@ -17,10 +14,7 @@ import io.hyperswitch.payments.launcher.PaymentMethod
 import io.hyperswitch.payments.view.WidgetLauncher
 import io.hyperswitch.paymentsession.LaunchOptions
 import io.hyperswitch.paymentsession.PaymentSheetCallbackManager
-import io.hyperswitch.webview.utils.Callback as HSCallback
-import io.hyperswitch.webview.utils.HSWebViewManagerImpl
-import io.hyperswitch.webview.utils.HSWebViewWrapper
-import java.util.concurrent.atomic.AtomicBoolean
+import io.hyperswitch.webview.utils.HiddenIframe
 import org.json.JSONObject
 
 internal fun ReadableMap.toExitResultJson(): String {
@@ -28,7 +22,8 @@ internal fun ReadableMap.toExitResultJson(): String {
     val iterator = keySetIterator()
     while (iterator.hasNextKey()) {
         val key = iterator.nextKey()
-        json.put(key, getString(key))
+        // Strings, but for an update-intent reply's `attempt`.
+        if (getType(key) == ReadableType.Number) json.put(key, getInt(key)) else json.put(key, getString(key))
     }
     return json.toString()
 }
@@ -125,7 +120,7 @@ class HyperModule internal constructor(
     override fun launchGPay(requestObj: String, callback: Callback) {
         val googlePayRequest = requestObj
         val callBack = callback
-        currentActivity?.let {
+        reactApplicationContext.currentActivity?.let {
             GooglePayCallbackManager.setCallback(
                 it,
                 googlePayRequest,
@@ -179,7 +174,7 @@ class HyperModule internal constructor(
 
     private fun exitLegacyPaymentsheet(paymentResult: String) {
         // Dismiss first: the merchant's callback may present again straight away.
-        (currentActivity as? FragmentActivity)?.let {
+        (reactApplicationContext.currentActivity as? FragmentActivity)?.let {
             if (PaymentSheetCallbackManager.isFragmentPresentation()) {
                 it.supportFragmentManager.findFragmentByTag("paymentSheet")?.let { fragment ->
                     it.supportFragmentManager.beginTransaction().hide(fragment)
@@ -246,101 +241,19 @@ class HyperModule internal constructor(
         }
     }
 
+    /**
+     * A tapped payment method message action (tappable links). The spec on client-core main
+     * already declares this method, so the module has to implement it to compile. Its native
+     * half is on the feat/tappableLinks branch: until that lands, the action reaches nobody.
+     */
+    override fun emitMessageAction(
+        rootTag: Double, paymentMethod: String, paymentMethodType: String, index: Double, text: String
+    ) {
+    }
+
     override fun openIframeBridge(url: String, timeoutMs: Double, callback: Callback) {
-         if (timeoutMs <= 0) {
-             callback.invoke("")
-             return
-         }
-         if (url.isBlank()) {
-            callback.invoke("")
-            return
-        }
-
-        val mainHandler = Handler(Looper.getMainLooper())
-        val callbackInvoked = AtomicBoolean(false)
-        var webViewWrapper: HSWebViewWrapper? = null
-        var timeoutRunnable: Runnable? = null
-
-        val invokeCallback = { redirectUrl: String ->
-            if (callbackInvoked.compareAndSet(false, true)) {
-                timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-                mainHandler.post {
-                    webViewWrapper?.let { wrapper ->
-                        try {
-                            (wrapper.parent as? ViewGroup)?.removeView(wrapper)
-                            wrapper.webView.stopLoading()
-                            wrapper.webView.destroy()
-                        } catch (e: Exception) {
-                            Log.e("HyperDDC", "cleanup error: ${e.message}")
-                        }
-                    }
-                    webViewWrapper = null
-                }
-                callback.invoke(redirectUrl)
-            }
-        }
-
-        mainHandler.post {
-            val activity = currentActivity ?: run {
-                invokeCallback("")
-                return@post
-            }
-
-            val manager = HSWebViewManagerImpl(activity, HSCallback { _ -> })
-
-            var wrapper: HSWebViewWrapper? = null
-            repeat(2) { attempt ->
-                if (wrapper != null) return@repeat
-                try {
-                    wrapper = manager.createViewInstance()
-                } catch (e: Exception) {
-                    if (attempt == 0) Thread.sleep(200)
-                }
-            }
-            val resolvedWrapper = wrapper ?: run {
-                invokeCallback("")
-                return@post
-            }
-
-            manager.setJavaScriptEnabled(resolvedWrapper, true)
-
-            val ddcBridge = object : Any() {
-                @android.webkit.JavascriptInterface
-                fun onMessage(data: String) {
-                    invokeCallback(data)
-                }
-            }
-            resolvedWrapper.webView.addJavascriptInterface(ddcBridge, "HyperDDCBridge")
-
-            resolvedWrapper.apply {
-                isFocusable = false
-                isFocusableInTouchMode = false
-                layoutParams = ViewGroup.LayoutParams(1, 1)
-                translationX = -9999f
-                translationY = -9999f
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            }
-
-            activity.findViewById<ViewGroup>(android.R.id.content).addView(resolvedWrapper)
-            webViewWrapper = resolvedWrapper
-
-            val wrapperHtml = """
-                <html><body>
-                <iframe src="$url" style="display:none;width:1px;height:1px;"></iframe>
-                <script>
-                window.addEventListener('message', function(event) {
-                  var str = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
-                  try { HyperDDCBridge.onMessage(str); } catch(e) {}
-                });
-                </script>
-                </body></html>
-            """.trimIndent()
-            resolvedWrapper.webView.loadDataWithBaseURL(url, wrapperHtml, "text/html", "UTF-8", null)
-
-            timeoutRunnable = Runnable { invokeCallback("") }.also {
-                mainHandler.postDelayed(it, timeoutMs.toLong())
-            }
-        }
+        val activity = reactApplicationContext.currentActivity ?: return callback.invoke("")
+        HiddenIframe(activity).open(url, timeoutMs) { callback.invoke(it) }
     }
 
     private fun withFragment(rootTag: Double, block: (HyperFragment?) -> Unit) {

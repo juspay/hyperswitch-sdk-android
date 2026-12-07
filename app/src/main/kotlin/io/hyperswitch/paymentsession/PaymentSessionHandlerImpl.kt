@@ -4,6 +4,7 @@ import android.view.View
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import io.hyperswitch.paymentsheet.PaymentResult
+import io.hyperswitch.react.ResultHandler
 import io.hyperswitch.utils.ConversionUtils
 import io.hyperswitch.view.CVCWidget
 import kotlinx.coroutines.CoroutineScope
@@ -39,30 +40,61 @@ internal class PaymentSessionHandlerImpl(
     override fun confirmWithCustomerDefaultPaymentMethod(
         cvc: String?, resultHandler: (PaymentResult) -> Unit
     ) {
-        confirm(defaultMethodData.getString("payment_token"), cvc, resultHandler)
+        confirm(defaultMethodData.getString("payment_token"), cvc, ResultHandler.typed(resultHandler))
     }
 
     override fun confirmWithCustomerLastUsedPaymentMethod(
         cvc: String?, resultHandler: (PaymentResult) -> Unit
     ) {
-        confirm(lastUsedMethodData.getString("payment_token"), cvc, resultHandler)
+        confirm(lastUsedMethodData.getString("payment_token"), cvc, ResultHandler.typed(resultHandler))
     }
 
     /** A method without a token (no saved method) fails at once instead of never answering. */
-    private fun confirm(token: String?, cvc: String?, resultHandler: (PaymentResult) -> Unit) {
+    private fun confirm(token: String?, cvc: String?, resultHandler: ResultHandler) {
         if (token == null) {
             resultHandler(PaymentResult.Failed(Throwable("The selected payment method has no payment token.").apply {
                 initCause(Throwable("NO_PAYMENT_TOKEN"))
             }))
             return
         }
-        confirmWithCustomerPaymentToken(token, cvc, resultHandler)
+        attempt.confirm(token, cvc, resultHandler)
     }
 
     override fun confirmWithCustomerPaymentToken(
         paymentToken: String, cvc: String?, resultHandler: (PaymentResult) -> Unit
     ) {
-        attempt.confirm(paymentToken, cvc, resultHandler)
+        attempt.confirm(paymentToken, cvc, ResultHandler.typed(resultHandler))
+    }
+
+    // ── Pass-through: the bundle's raw result JSON out ────────────────────────
+
+    internal fun confirmWithCustomerDefaultPaymentMethodRaw(cvc: String?, resultHandler: (String) -> Unit) {
+        confirm(defaultMethodData.getString("payment_token"), cvc, ResultHandler.raw(resultHandler))
+    }
+
+    internal fun confirmWithCustomerLastUsedPaymentMethodRaw(cvc: String?, resultHandler: (String) -> Unit) {
+        confirm(lastUsedMethodData.getString("payment_token"), cvc, ResultHandler.raw(resultHandler))
+    }
+
+    internal fun confirmWithCustomerPaymentTokenRaw(paymentToken: String, cvc: String?, resultHandler: (String) -> Unit) {
+        attempt.confirm(paymentToken, cvc, ResultHandler.raw(resultHandler))
+    }
+
+    internal fun confirmWithCustomerDefaultPaymentMethodRaw(cvcWidget: View, resultHandler: (String) -> Unit) {
+        confirmThroughCvcWidget(cvcWidget, getCustomerDefaultSavedPaymentMethodData(), ResultHandler.raw(resultHandler))
+    }
+
+    internal fun confirmWithCustomerLastUsedPaymentMethodRaw(cvcWidget: View, resultHandler: (String) -> Unit) {
+        confirmThroughCvcWidget(cvcWidget, getCustomerLastUsedPaymentMethodData(), ResultHandler.raw(resultHandler))
+    }
+
+    /** What the suspend CVC confirms do, answering [handler] instead of returning. */
+    private fun confirmThroughCvcWidget(cvcWidget: View, method: Result<PaymentMethod>, handler: ResultHandler) {
+        if (attempt.isUpdating()) return handler(updateInProgress())
+        val pm = method.getOrElse { return handler(PaymentResult.Failed(it)) }
+        val widget = cvcWidget as? CVCWidget ?: return handler(notACvcWidget())
+        widget.setSdkAuthorization(sdkAuthorization)
+        widget.confirmCVCWidget(sdkAuthorization, pm.paymentToken, pm.billing, handler)
     }
 
     // ── CVCWidget suspend overloads ───────────────────────────────────────────

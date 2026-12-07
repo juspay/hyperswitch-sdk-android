@@ -9,6 +9,7 @@ import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.paymentsheet.PaymentRequestData
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
+import io.hyperswitch.react.ResultHandler
 import io.hyperswitch.sdk.PaymentSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -140,6 +141,14 @@ open class HyperswitchElement @JvmOverloads constructor(
         internalView.confirmPayment(callback)
     }
 
+    /** Pass-through [confirmPayment]: the bundle's raw result JSON out. */
+    internal fun confirmPaymentRaw(callback: (String) -> Unit) {
+        val handler = ResultHandler.raw(callback)
+        refusal()?.let { return handler(it) }
+        syncCredentials()
+        internalView.confirmPayment(handler)
+    }
+
 
     fun onPaymentConfirmButtonClick(callback: (data: PaymentRequestData?, onConfirmPaymentCallback: (Boolean) -> Unit) -> Unit){
         internalView.onPaymentConfirmButtonClick(callback)
@@ -159,6 +168,16 @@ open class HyperswitchElement @JvmOverloads constructor(
         internalView.onPaymentResult(PaymentResultListener { result ->
             onResult(result)
             if (result is PaymentResult.Completed) {
+                internalView.removeWidget()
+            }
+        })
+    }
+
+    /** Pass-through [onPaymentResult]: the bundle's raw result JSON out. */
+    internal fun onPaymentResultRaw(onResult: (String) -> Unit) {
+        internalView.onPaymentResult(ResultHandler { payload ->
+            onResult(payload.json)
+            if (payload.result is PaymentResult.Completed) {
                 internalView.removeWidget()
             }
         })
@@ -189,6 +208,15 @@ open class HyperswitchElement @JvmOverloads constructor(
         callback: (PaymentResult) -> Unit
     ) {
         internalView.confirmCvcPayment(sdkAuthorization, paymentToken, billing, callback)
+    }
+
+    internal fun confirmCVCWidget(
+        sdkAuthorization: String,
+        paymentToken: String,
+        billing: String?,
+        handler: ResultHandler
+    ) {
+        internalView.confirmCvcPayment(sdkAuthorization, paymentToken, billing, handler)
     }
 
     /** Native path - sets configuration using PaymentSheet.Configuration */

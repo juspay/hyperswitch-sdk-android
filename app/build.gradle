@@ -89,6 +89,11 @@ android {
         buildConfigField "String", "VERSION_NAME", "\"${sdkVersion}\""
         consumerProguardFiles "consumer-rules.pro"
     }
+    sourceSets {
+        // HostEnvironment for the native SDK. Hosts that compile src/main themselves (the React
+        // Native wrapper) bring their own copy instead of this directory.
+        main.kotlin.srcDir "src/sdkHost/kotlin"
+    }
     buildTypes {
         release {
             minifyEnabled enableProguardInReleaseBuilds
