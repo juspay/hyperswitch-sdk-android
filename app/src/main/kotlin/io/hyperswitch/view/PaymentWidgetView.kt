@@ -15,12 +15,12 @@ import com.facebook.react.bridge.Callback
 import com.facebook.react.bridge.ReadableMap
 import io.hyperswitch.BuildConfig
 import com.facebook.react.bridge.UiThreadUtil
-import io.hyperswitch.EventType
 import io.hyperswitch.PaymentEvent
 import io.hyperswitch.PaymentEventListener
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsession.LaunchOptions
+import io.hyperswitch.paymentsession.PaymentEventHandler
 import io.hyperswitch.paymentsheet.PaymentRequestData
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
@@ -46,12 +46,6 @@ sealed interface PaymentWidgetConfig {
  */
 fun interface PaymentResultListener {
     fun onPaymentResult(result: PaymentResult)
-}
-
-internal object ElementEvents {
-    const val READY = "ready"
-    const val FOCUS = "focus"
-    const val BLUR = "blur"
 }
 
 fun interface ConfirmPaymentClickListener {
@@ -88,21 +82,15 @@ class PaymentWidgetView : FrameLayout {
     private var readyFired = false
 
     // One fragment listener for the widget's lifetime; handlers are read when each event arrives.
-    private val eventDispatcher: (String, Map<String, Any?>) -> Unit = { name, payload ->
+    private val eventDispatcher: PaymentEventHandler = { name, payload ->
         when (name) {
-            ElementEvents.READY -> {
+            READY_EVENT -> {
                 readyFired = true
                 readyListener?.run()
             }
-            ElementEvents.FOCUS -> focusListener?.run()
-            ElementEvents.BLUR -> blurListener?.run()
-            else -> {
-                EventType.fromValue(name)?.let { type ->
-                    PaymentEvent.fromMap(type, payload)?.let { event ->
-                        changeListener?.onPaymentEvent(event)
-                    }
-                }
-            }
+            FOCUS_EVENT -> focusListener?.run()
+            BLUR_EVENT -> blurListener?.run()
+            else -> PaymentEvent.fromMap(name, payload)?.let { changeListener?.onPaymentEvent(it) }
         }
     }
     private var activeLayoutChangeListener: View.OnLayoutChangeListener? = null
@@ -536,5 +524,10 @@ class PaymentWidgetView : FrameLayout {
     private companion object {
         const val DEFAULT_WIDGET_TYPE = "widgetPaymentSheet"
         const val CVC_WIDGET_TYPE = "cvcWidget"
+
+        // Lifecycle events: their own handlers, never onChange.
+        const val READY_EVENT = "ready"
+        const val FOCUS_EVENT = "focus"
+        const val BLUR_EVENT = "blur"
     }
 }

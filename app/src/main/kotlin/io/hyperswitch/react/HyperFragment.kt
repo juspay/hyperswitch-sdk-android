@@ -15,6 +15,7 @@ import com.facebook.react.interfaces.fabric.ReactSurface
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.views.scroll.ReactHorizontalScrollView
 import com.facebook.react.views.scroll.ReactScrollView
+import io.hyperswitch.paymentsession.PaymentEventHandler
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.redirect.RedirectEvent
 import org.greenrobot.eventbus.EventBus
@@ -83,7 +84,7 @@ class HyperFragment : Fragment() {
     }
 
     /** Listener for this surface's events; set by the launcher or the bound element. */
-    private var paymentEventListener: ((String, Map<String, Any?>) -> Unit)? = null
+    private var paymentEventListener: PaymentEventHandler? = null
 
     private var onExit: (() -> Unit)? = null
 
@@ -107,7 +108,7 @@ class HyperFragment : Fragment() {
         )
     }
 
-    internal fun setOnEventCallback(listener: (String, Map<String, Any?>) -> Unit) {
+    internal fun setOnEventCallback(listener: PaymentEventHandler) {
         this.paymentEventListener = listener
     }
 
@@ -131,7 +132,7 @@ class HyperFragment : Fragment() {
      * Replaces the configuration of a root that is already rendering (a CVC widget renders before
      * bind). Stored in the arguments too, for a surface created or recreated later.
      */
-    fun updateConfiguration(configuration: Bundle?) {
+    internal fun updateConfiguration(configuration: Bundle?) {
         UiThreadUtil.runOnUiThread {
             arguments?.getBundle("arg_launch_options")?.getBundle("props")
                 ?.putBundle("configuration", configuration)

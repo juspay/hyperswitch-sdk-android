@@ -13,7 +13,6 @@ import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
 import com.facebook.react.uimanager.PixelUtil
 import io.hyperswitch.BuildConfig
-import io.hyperswitch.EventType
 import io.hyperswitch.PaymentEvent
 import io.hyperswitch.PaymentEventListener
 import io.hyperswitch.model.HyperswitchBaseConfiguration
@@ -495,6 +494,7 @@ class PaymentSessionReactLauncher(
             return false
         }
         stampSessionTag(bundle)
+        val events = eventListener?.let(::decodedEvents)
         if (activity is DefaultHardwareBackBtnHandler && activity is FragmentActivity) {
             // The fragment owns this presentation: its root view carries it, so the JS exit
             // call for this sheet's root tag lands on it and nowhere else.
@@ -505,13 +505,7 @@ class PaymentSessionReactLauncher(
                 .setTransient(true)
                 .build()
             onResult?.let { fragment.setOnPaymentResult(it) }
-            eventListener?.let { listener ->
-                fragment.setOnEventCallback { name, payload ->
-                    EventType.fromValue(name)?.let { type ->
-                        PaymentEvent.fromMap(type, payload)?.let(listener::onPaymentEvent)
-                    }
-                }
-            }
+            events?.let { fragment.setOnEventCallback(it) }
 
             // Scoped to the fragment, so the callback leaves with it.
             activity.onBackPressedDispatcher.addCallback(fragment) {
@@ -527,6 +521,7 @@ class PaymentSessionReactLauncher(
             // An Intent cannot carry the completion; HyperActivity resolves through the
             // one-shot manager instead of an owner, which hands on the parsed result only.
             onResult?.let { handler -> PaymentSheetCallbackManager.setCallback({ handler(it) }, false) }
+            PaymentSheetCallbackManager.paymentEvent = events
             activity.startActivity(
                 Intent(
                     activity.applicationContext,
@@ -538,6 +533,11 @@ class PaymentSessionReactLauncher(
 
             return false
         }
+    }
+
+    /** The sheet's events, decoded for the merchant's [listener]; unknown or malformed ones are dropped. */
+    private fun decodedEvents(listener: PaymentEventListener): PaymentEventHandler = { name, payload ->
+        PaymentEvent.fromMap(name, payload)?.let(listener::onPaymentEvent)
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
