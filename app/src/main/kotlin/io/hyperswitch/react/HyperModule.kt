@@ -233,11 +233,9 @@ class HyperModule internal constructor(
 
     override fun emitPaymentEvent(rootTag: Double, eventType: String, payload: ReadableMap) {
         withFragment(rootTag) { fragment ->
-            if (fragment == null) {
-                Log.w("HyperModule", "emitPaymentEvent: no fragment found for rootTag=$rootTag")
-            } else {
-                fragment.notifyEvent(eventType, payload)
-            }
+            /* The Activity-fallback sheet is not hosted in a fragment. */
+            fragment?.notifyEvent(eventType, payload)
+                ?: PaymentSheetCallbackManager.paymentEvent?.invoke(eventType, payload.toHashMap())
         }
     }
 

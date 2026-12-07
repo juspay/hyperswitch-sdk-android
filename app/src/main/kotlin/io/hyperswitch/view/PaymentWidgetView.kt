@@ -14,10 +14,13 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Callback
 import com.facebook.react.bridge.ReadableMap
 import io.hyperswitch.BuildConfig
+import com.facebook.react.bridge.UiThreadUtil
+import io.hyperswitch.PaymentEvent
 import io.hyperswitch.PaymentEventListener
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsession.LaunchOptions
+import io.hyperswitch.paymentsession.PaymentEventHandler
 import io.hyperswitch.paymentsheet.PaymentRequestData
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
@@ -68,9 +71,28 @@ class PaymentWidgetView : FrameLayout {
     }
 
     private var confirmPaymentClickListener: ConfirmPaymentClickListener? = null
-    private var subscribedEvents: List<String> = emptyList()
 
-    private var onEventCallback: PaymentEventListener? = null
+    private var changeListener: PaymentEventListener? = null
+    private var readyListener: Runnable? = null
+    private var focusListener: Runnable? = null
+    private var blurListener: Runnable? = null
+
+    /* `ready` can arrive before onReady is set (a CVC widget renders on attach, before bind);
+       remembered so a later onReady still runs. UI thread only. */
+    private var readyFired = false
+
+    // One fragment listener for the widget's lifetime; handlers are read when each event arrives.
+    private val eventDispatcher: PaymentEventHandler = { name, payload ->
+        when (name) {
+            READY_EVENT -> {
+                readyFired = true
+                readyListener?.run()
+            }
+            FOCUS_EVENT -> focusListener?.run()
+            BLUR_EVENT -> blurListener?.run()
+            else -> PaymentEvent.fromMap(name, payload)?.let { changeListener?.onPaymentEvent(it) }
+        }
+    }
     private var activeLayoutChangeListener: View.OnLayoutChangeListener? = null
     private var widgetShown = false
 
@@ -142,11 +164,19 @@ class PaymentWidgetView : FrameLayout {
     /** Native path - sets configuration using PaymentSheet.Configuration */
     fun setConfiguration(configuration: PaymentSheet.Configuration) {
         widgetConfig = PaymentWidgetConfig.Native(configuration)
+        pushConfigurationToLiveWidget()
     }
 
     /** RN bridge path - sets configuration using ReadableMap */
     fun setConfiguration(configuration: ReadableMap) {
         widgetConfig = PaymentWidgetConfig.ReactNative(configuration)
+        pushConfigurationToLiveWidget()
+    }
+
+    // A CVC widget renders before bind, so a configuration set later must reach the live root.
+    private fun pushConfigurationToLiveWidget() {
+        val fragment = this.fragment ?: return
+        fragment.updateConfiguration(getLaunchOptions().getBundle("props")?.getBundle("configuration"))
     }
 
     /** Resolves the configuration to a Map<String, Any>? regardless of source */
@@ -242,13 +272,25 @@ class PaymentWidgetView : FrameLayout {
         }
     }
 
-    fun onEvent(listener: PaymentEventListener) {
-        this.onEventCallback = listener
-        this.fragment?.setOnEventCallback(listener)
+    fun onChange(listener: PaymentEventListener) {
+        this.changeListener = listener
     }
 
-    fun setSubscribedEvents(events: List<String>) {
-        this.subscribedEvents = events
+    fun onReady(listener: Runnable) = onUiThread {
+        this.readyListener = listener
+        if (readyFired) listener.run()
+    }
+
+    private fun onUiThread(block: () -> Unit) {
+        if (UiThreadUtil.isOnUiThread()) block() else UiThreadUtil.runOnUiThread(block)
+    }
+
+    fun onFocus(listener: Runnable) {
+        this.focusListener = listener
+    }
+
+    fun onBlur(listener: Runnable) {
+        this.blurListener = listener
     }
 
     fun getLaunchOptions(): Bundle {
@@ -261,7 +303,6 @@ class PaymentWidgetView : FrameLayout {
                 null -> "nativeWidget"
             },
             sessionConfig = if (this.sdkAuthorization.isNotEmpty()) PaymentSessionConfiguration(this.sdkAuthorization) else null,
-            subscribedEvents = this.subscribedEvents,
         )
         sessionTag?.let { tag ->
             bundle.getBundle("props")?.getBundle("sdkParams")?.putInt("sessionTag", tag)
@@ -373,7 +414,7 @@ class PaymentWidgetView : FrameLayout {
         }
         this.fragment?.setOnPaymentResult(ResultHandler(::dispatchResult))
         this.fragment?.setOnPaymentConfirmButtonClick(::dispatchConfirmTriggered)
-        onEventCallback?.let { this.fragment?.setOnEventCallback(it) }
+        this.fragment?.setOnEventCallback(eventDispatcher)
         this.fragment?.setOnExit {
             removeWidget()
         }
@@ -420,6 +461,7 @@ class PaymentWidgetView : FrameLayout {
                 }
             }
             this.fragment = null
+            readyFired = false
             post {
                 removeAllViews()
             }
@@ -482,5 +524,10 @@ class PaymentWidgetView : FrameLayout {
     private companion object {
         const val DEFAULT_WIDGET_TYPE = "widgetPaymentSheet"
         const val CVC_WIDGET_TYPE = "cvcWidget"
+
+        // Lifecycle events: their own handlers, never onChange.
+        const val READY_EVENT = "ready"
+        const val FOCUS_EVENT = "focus"
+        const val BLUR_EVENT = "blur"
     }
 }

@@ -17,6 +17,7 @@ import com.github.kittinunf.fuel.core.FuelError
 import com.github.kittinunf.fuel.core.Handler
 import com.google.android.gms.wallet.button.ButtonOptions
 import com.google.android.gms.wallet.button.PayButton
+import io.hyperswitch.PaymentEventData
 import io.hyperswitch.model.CustomEndpointConfiguration
 import io.hyperswitch.model.HyperswitchConfiguration
 import io.hyperswitch.model.OverrideEndpoints
@@ -70,7 +71,18 @@ class MainActivity : AppCompatActivity(), HyperInterface {
 
         findViewById<View>(R.id.launchButton).setOnClickListener {
             lifecycleScope.launch {
-                val result = paymentSession?.presentPaymentSheet(buildConfiguration())
+                val result = paymentSession?.presentPaymentSheet(
+                    buildConfiguration(),
+                    onChange = { event ->
+                        when (val payload = event.payload) {
+                            is PaymentEventData.PaymentMethodChange -> Log.d(TAG, "payment method: ${payload.paymentMethod}, saved: ${payload.isSavedPaymentMethod}")
+                            is PaymentEventData.CardDetailsChange -> Log.d(TAG, "card brand: ${payload.brand}")
+                            is PaymentEventData.FormStatusChange -> Log.d(TAG, "form status: ${payload.status}")
+                            is PaymentEventData.BillingDetailsChange -> Log.d(TAG, "billing country: ${payload.country}")
+                            is PaymentEventData.CvcStatusChange -> Log.d(TAG, "cvc complete: ${payload.cvcStatus.isCvcComplete}")
+                        }
+                    },
+                )
                 result?.let { handleResult(it) }
             }
         }
