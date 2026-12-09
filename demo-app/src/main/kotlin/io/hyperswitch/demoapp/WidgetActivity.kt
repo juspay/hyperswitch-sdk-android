@@ -59,7 +59,10 @@ class WidgetActivity : AppCompatActivity(), HyperInterface {
     private fun fetchPaymentIntent() {
         setButtonsEnabled(false)
 
-        reset().get("$serverUrl/create-payment-intent")
+        // POST: the mock server creates payments on POST only.
+        reset().post("$serverUrl/create-payment-intent")
+            .header("Content-Type" to "application/json")
+            .body("""{"amount": 100, "currency": "USD"}""")
             .responseString(object : Handler<String?> {
                 override fun success(value: String?) {
                     try {
