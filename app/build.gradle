@@ -120,6 +120,11 @@ dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     api("com.facebook.react:react-android")
 
+    // Plain JVM tests of what the Payment Methods SDK sends to its bundle. org.json is the real
+    // one: android.jar only has stubs of it.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
     } else {

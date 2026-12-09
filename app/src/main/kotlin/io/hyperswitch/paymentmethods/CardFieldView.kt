@@ -1,29 +1,77 @@
 package io.hyperswitch.paymentmethods
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Bundle
+import android.os.Looper
+import android.util.AttributeSet
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.runtime.ReactSurfaceView
+import io.hyperswitch.R
 import io.hyperswitch.paymentmethods.react.PaymentMethodsEventTarget
 import io.hyperswitch.paymentmethods.react.PaymentMethodsProtocol
 import io.hyperswitch.react.SurfaceOwners
+import kotlin.math.ceil
 
 /**
- * One field of a [CardForm]. Get one from the form and place it like any other view. What is
- * typed into it cannot be read back; [state] says whether it is complete and valid.
+ * One field of a [CardForm]. Get one from the form and place it like any other view, or declare
+ * it in a layout with `app:elementType` and join it to a form with [CardForm.bind]. What is typed
+ * into it cannot be read back; [state] says whether it is complete and valid.
  */
-@SuppressLint("ViewConstructor")
-class CardFieldView internal constructor(
-    context: Context,
-    /** Kept so the form, and with it the card, lasts while any of its fields is in use. */
-    private val form: CardForm,
-    val elementType: CardElementType,
-    options: CardFieldOptions,
-) : FrameLayout(context) {
+class CardFieldView : FrameLayout {
+
+    val elementType: CardElementType
+
+    /** Kept so the form, and with it the card, lasts while any of its fields is in use. Null until bound. */
+    private var form: CardForm? = null
+
+    /** The options the field runs with: its own, laid over its form's defaults. */
+    private var options: CardFieldOptions
+
+    internal constructor(
+        context: Context,
+        form: CardForm,
+        elementType: CardElementType,
+        options: CardFieldOptions,
+    ) : super(context) {
+        this.elementType = elementType
+        this.options = options
+        this.form = form
+        start(form)
+    }
+
+    /** From a layout. Shows nothing until [CardForm.bind] makes it part of a form. */
+    @JvmOverloads
+    constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int = 0) : super(context, attrs, defStyleAttr) {
+        val read = context.obtainStyledAttributes(attrs, R.styleable.CardFieldView, defStyleAttr, 0)
+        try {
+            elementType = CardElementType.entries.getOrNull(read.getInt(R.styleable.CardFieldView_elementType, -1))
+                ?: throw IllegalArgumentException(
+                    "CardFieldView needs app:elementType: cardNumber, cardExpiry, cardCvc or cardholderName."
+                )
+            fun <T> choice(index: Int, values: List<T>): T? = values.getOrNull(read.getInt(index, -1))
+            options = CardFieldOptions(
+                placeholder = read.getString(R.styleable.CardFieldView_placeholder),
+                label = read.getString(R.styleable.CardFieldView_label),
+                labelBehavior = choice(R.styleable.CardFieldView_fieldLabelBehavior, CardFieldOptions.LabelBehavior.entries),
+                errorDisplay = choice(R.styleable.CardFieldView_errorDisplay, CardFieldOptions.ErrorDisplay.entries),
+                unstyled = if (read.hasValue(R.styleable.CardFieldView_unstyled)) {
+                    read.getBoolean(R.styleable.CardFieldView_unstyled, false)
+                } else {
+                    null
+                },
+                cvcIcon = read.getString(R.styleable.CardFieldView_cvcIcon)?.let { text ->
+                    CardFieldOptions.CvcIcon.entries.firstOrNull { it.wire == text }
+                        ?: throw IllegalArgumentException("app:cvcIcon is \"default\" or \"hidden\", not \"$text\".")
+                },
+                cardBrandIcon = choice(R.styleable.CardFieldView_cardBrandIcon, CardFieldOptions.CardBrandIcon.entries),
+            )
+        } finally {
+            read.recycle()
+        }
+    }
 
     var onReady: (() -> Unit)? = null
     var onChange: ((CardFieldState) -> Unit)? = null
@@ -34,14 +82,34 @@ class CardFieldView internal constructor(
     var state: CardFieldState? = null
         private set
 
-    private var surface: ReactSurfaceImpl?
+    private var surface: ReactSurfaceImpl? = null
 
     /** What the bundle says about this field lands here. Held by the view, so it lasts as long. */
     private val events = PaymentMethodsEventTarget(::onEvent)
     private var measuredContentHeight = 0
 
-    init {
-        val props = options.toBundle().apply {
+    /** The height the field's content reported (PM_LAYOUT), in pixels; 0 before it has. */
+    private var contentHeight = 0
+
+    /** The bundle has drawn this field, so it can take an update. */
+    private var drawn = false
+
+    /** An [update] made after the field started but before it was drawn, sent once it is. */
+    private var updateWaiting = false
+
+    /** Joins [form], once. False when it already belongs to it. */
+    internal fun bindTo(form: CardForm, defaults: CardFieldOptions): Boolean {
+        val current = this.form
+        if (current === form) return false
+        check(current == null) { "This CardFieldView already belongs to another CardForm." }
+        this.form = form
+        options = options.over(defaults)
+        start(form)
+        return true
+    }
+
+    private fun start(form: CardForm) {
+        val props = options.toWire().toBundle().apply {
             putString("type", PaymentMethodsProtocol.FIELD_TYPE)
             putInt("protocolVersion", PaymentMethodsProtocol.VERSION)
             putString("formId", form.formId)
@@ -55,6 +123,9 @@ class CardFieldView internal constructor(
         )
         val view = ReactSurfaceView(context, surface)
         SurfaceOwners.attach(view, events)
+        /* Held by this view under the SDK's own key (the default tag is the app's): SurfaceOwners keeps it
+           weakly, and nothing reads `events` again, so R8 removes the field in release builds. */
+        setTag(R.id.hs_event_target, events)
         surface.attachView(view)
         surface.attach(form.runtime.reactHost)
         surface.start()
@@ -73,23 +144,57 @@ class CardFieldView internal constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED || width == 0) {
-            setMeasuredDimension(width, measuredContentHeight)
+            setMeasuredDimension(width, maxOf(measuredContentHeight, contentHeight))
             return
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        /*
+         * The surface view sizes itself from the content mounted when it is measured. Content that
+         * mounts after that pass would leave the field 0 high, so it is held to the height the
+         * content reported, as iOS does. A height the app set exactly still wins.
+         */
+        val surfaceView = getChildAt(0)
+        if (surfaceView != null && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY &&
+            measuredHeight < contentHeight
+        ) {
+            val height = resolveSize(contentHeight, heightMeasureSpec)
+            surfaceView.measure(
+                MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+            )
+            setMeasuredDimension(measuredWidth, height)
+        }
         measuredContentHeight = measuredHeight
     }
 
-    fun focus() = form.send("focus", elementType)
+    fun focus() { form?.send("focus", elementType) }
 
-    fun blur() = form.send("blur", elementType)
+    fun blur() { form?.send("blur", elementType) }
 
-    fun clear() = form.send("clear", elementType)
+    fun clear() { form?.send("clear", elementType) }
+
+    /**
+     * Changes the field's options. An option set in [options] replaces the field's; one left null
+     * keeps it. Give a CVC field its [SavedCard] this way when the card is chosen after the
+     * field is on screen.
+     */
+    fun update(options: CardFieldOptions) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            post { update(options) }
+            return
+        }
+        this.options = options.over(this.options)
+        /* Not started yet: it starts with these options. */
+        val form = form ?: return
+        if (surface == null) return
+        if (drawn) form.sendUpdate(elementType, this.options) else updateWaiting = true
+    }
 
     /** Ends this field's screen. The form calls it when the form closes. */
     internal fun stop() {
         val surface = surface ?: return
         this.surface = null
+        setTag(R.id.hs_event_target, null)
         (getChildAt(0))?.let { SurfaceOwners.attach(it, null) }
         surface.stop()
         surface.detach()
@@ -98,7 +203,14 @@ class CardFieldView internal constructor(
 
     private fun onEvent(name: String, payload: Map<String, Any?>) {
         when (name) {
-            PaymentMethodsProtocol.FIELD_READY -> onReady?.invoke()
+            PaymentMethodsProtocol.FIELD_READY -> {
+                drawn = true
+                if (updateWaiting) {
+                    updateWaiting = false
+                    form?.sendUpdate(elementType, options)
+                }
+                onReady?.invoke()
+            }
 
             PaymentMethodsProtocol.FIELD_CHANGE -> {
                 val next = CardFieldState.from(payload) ?: return
@@ -110,6 +222,16 @@ class CardFieldView internal constructor(
             PaymentMethodsProtocol.FIELD_FOCUS -> onFocus?.invoke()
 
             PaymentMethodsProtocol.FIELD_BLUR -> onBlur?.invoke()
+
+            /* The content's own height, in dp. Re-measuring the surface view picks up content
+               that mounted after the last layout pass. */
+            PaymentMethodsProtocol.FIELD_LAYOUT -> {
+                val height = (payload["height"] as? Number)?.toFloat() ?: return
+                val pixels = ceil(height * resources.displayMetrics.density).toInt()
+                if (pixels == contentHeight) return
+                contentHeight = pixels
+                getChildAt(0)?.requestLayout()
+            }
         }
     }
 }

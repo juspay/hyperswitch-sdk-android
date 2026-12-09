@@ -3,4 +3,37 @@
     <declare-styleable name="BasePaymentWidget">
         <attr name="paymentMethod" format="string" />
     </declare-styleable>
+
+    <!-- A card field declared in a layout. The order of each enum's values is the order of its Kotlin enum. -->
+    <declare-styleable name="CardFieldView">
+        <attr name="elementType" format="enum">
+            <enum name="cardNumber" value="0" />
+            <enum name="cardExpiry" value="1" />
+            <enum name="cardCvc" value="2" />
+            <enum name="cardholderName" value="3" />
+        </attr>
+        <attr name="placeholder" format="string" />
+        <attr name="label" format="string" />
+        <!-- Not "labelBehavior": Material Components declares an attribute of that name with other
+             values, and an app using both could not build. The Kotlin option keeps the name. -->
+        <attr name="fieldLabelBehavior" format="enum">
+            <enum name="above" value="0" />
+            <enum name="floating" value="1" />
+            <enum name="never" value="2" />
+        </attr>
+        <attr name="errorDisplay" format="enum">
+            <enum name="none" value="0" />
+            <enum name="colorOnly" value="1" />
+            <enum name="inline" value="2" />
+        </attr>
+        <attr name="unstyled" format="boolean" />
+        <!-- "default" or "hidden". Text, not an enum: an enum value cannot be named "default". -->
+        <attr name="cvcIcon" format="string" />
+        <attr name="cardBrandIcon" format="enum">
+            <enum name="standard" value="0" />
+            <enum name="hidden" value="1" />
+            <enum name="animated" value="2" />
+            <enum name="hideGeneric" value="3" />
+        </attr>
+    </declare-styleable>
 </resources>

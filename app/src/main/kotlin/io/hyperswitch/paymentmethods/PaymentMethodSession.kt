@@ -6,8 +6,17 @@ import io.hyperswitch.model.HyperswitchConfiguration
 import io.hyperswitch.paymentmethods.react.PaymentMethodsRuntime
 import io.hyperswitch.sdk.HyperswitchInstance
 
-/** [sdkAuthorization] comes from your server's payment method session. */
-data class PaymentMethodSessionConfiguration(val sdkAuthorization: String)
+/**
+ * What a payment method session needs. [vaultDetails] comes from the `vault_details` your
+ * server's payment method session returned.
+ */
+data class PaymentMethodSessionConfiguration(
+    val vaultDetails: VaultDetails,
+    /** The lowest appearance layer of every form of this session. */
+    val appearance: Appearance? = null,
+    /** The language of field labels and error messages, such as `en` or `fr`. */
+    val locale: String? = null,
+)
 
 /** A payment method session: the place card forms come from. */
 class PaymentMethodSession internal constructor(

@@ -2,6 +2,7 @@ package io.hyperswitch.demoapp
 
 import android.graphics.Color
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -17,21 +18,26 @@ import io.hyperswitch.paymentmethods.CardFieldOptions
 import io.hyperswitch.paymentmethods.CardForm
 import io.hyperswitch.paymentmethods.PaymentMethodSessionConfiguration
 import io.hyperswitch.paymentmethods.TokenizeResult
+import io.hyperswitch.paymentmethods.VaultDetails
 import io.hyperswitch.paymentmethods.initPaymentMethodSession
 import io.hyperswitch.sdk.Hyperswitch
 import org.json.JSONObject
 
 /**
  * Payment Methods SDK demo: three card fields placed by this screen, among its own views,
- * acting as one form.
+ * acting as one form. The SDK only saves the card and returns a token; "Pay with this token"
+ * then plays the merchant's server, which confirms a payment with it (demo server's
+ * /confirm-with-token).
  */
 class PaymentMethodsActivity : AppCompatActivity() {
 
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private lateinit var tokenize: Button
+    private lateinit var pay: Button
 
     private var cardForm: CardForm? = null
+    private var savedToken: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,17 +52,23 @@ class PaymentMethodsActivity : AppCompatActivity() {
             isEnabled = false
             setOnClickListener { tokenize() }
         }
+        pay = Button(this).apply {
+            text = "Pay with this token (server)"
+            visibility = View.GONE
+            setOnClickListener { payWithToken() }
+        }
         content.addView(status)
         setContentView(ScrollView(this).apply { addView(content) })
 
         createSession()
     }
 
-    private fun createSession() {
-        val serverUrl = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+    private fun serverUrl(): String =
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             .getString(KEY_SERVER_URL, DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
 
-        reset().post("$serverUrl/create-payment-method-session")
+    private fun createSession() {
+        reset().post("${serverUrl()}/create-payment-method-session")
             .header("Content-Type" to "application/json")
             .body("{}")
             .responseString(object : Handler<String?> {
@@ -79,7 +91,7 @@ class PaymentMethodsActivity : AppCompatActivity() {
 
     private fun show(publishableKey: String, sdkAuthorization: String) {
         val form = Hyperswitch.init(this, HyperswitchConfiguration(publishableKey = publishableKey))
-            .initPaymentMethodSession(PaymentMethodSessionConfiguration(sdkAuthorization))
+            .initPaymentMethodSession(PaymentMethodSessionConfiguration(VaultDetails.Hyperswitch(sdkAuthorization)))
             .createCardForm()
         cardForm = form
 
@@ -101,6 +113,7 @@ class PaymentMethodsActivity : AppCompatActivity() {
             caption("Your card is stored securely. This line belongs to the app, not the SDK."),
             row,
             tokenize,
+            pay,
             status,
         ).forEach {
             content.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
@@ -117,8 +130,12 @@ class PaymentMethodsActivity : AppCompatActivity() {
         status.text = "Tokenizing…"
         form.tokenize { result ->
             when (result) {
-                is TokenizeResult.Success ->
+                is TokenizeResult.Success -> {
                     status.text = "Token: ${result.card.paymentMethodToken ?: result.card.tokens}"
+                    savedToken = result.card.paymentMethodToken
+                    pay.visibility = if (savedToken != null) View.VISIBLE else View.GONE
+                    pay.isEnabled = savedToken != null
+                }
 
                 is TokenizeResult.Failure -> {
                     status.text = "Failed (${result.error.code}): ${result.error.message}"
@@ -126,6 +143,46 @@ class PaymentMethodsActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** The merchant's server's part: a payment confirmed with the saved card's token. */
+    private fun payWithToken() {
+        val token = savedToken ?: return
+        pay.isEnabled = false
+        status.text = "Paying with the token on the server…"
+
+        reset().post("${serverUrl()}/confirm-with-token")
+            .header("Content-Type" to "application/json")
+            .body(JSONObject().put("paymentToken", token).toString())
+            .responseString(object : Handler<String?> {
+                override fun success(value: String?) {
+                    val json = runCatching { JSONObject(value ?: "{}") }.getOrNull()
+                    runOnUiThread {
+                        val outcome = json?.optString("status").orEmpty()
+                        val paymentId = json?.optString("paymentId").orEmpty()
+                        status.text = if (outcome == "succeeded") {
+                            "Payment $paymentId: succeeded"
+                        } else {
+                            pay.isEnabled = true
+                            "Payment $paymentId: $outcome ${errorOf(json)}".trim()
+                        }
+                    }
+                }
+
+                override fun failure(error: FuelError) {
+                    val body = runCatching { JSONObject(String(error.response.data)) }.getOrNull()
+                    runOnUiThread {
+                        pay.isEnabled = true
+                        status.text = "Payment failed: ${errorOf(body).ifEmpty { error.message.orEmpty() }}"
+                    }
+                }
+            })
+    }
+
+    private fun errorOf(json: JSONObject?): String {
+        val code = json?.optString("errorCode").orEmpty().takeUnless { it == "null" }.orEmpty()
+        val message = json?.optString("errorMessage").orEmpty().takeUnless { it == "null" }.orEmpty()
+        return listOf(code, message).filter { it.isNotEmpty() }.joinToString(": ")
     }
 
     private fun caption(text: String) = TextView(this).apply {

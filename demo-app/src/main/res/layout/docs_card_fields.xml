@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The XML sample of the Android "REST API integration" page, as written there. Compile check only. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <io.hyperswitch.paymentmethods.CardFieldView
+        android:id="@+id/cardNumber"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elementType="cardNumber"
+        app:placeholder="Card number" />
+
+    <io.hyperswitch.paymentmethods.CardFieldView
+        android:id="@+id/cardExpiry"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elementType="cardExpiry" />
+
+    <io.hyperswitch.paymentmethods.CardFieldView
+        android:id="@+id/cardCvc"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elementType="cardCvc" />
+
+    <!-- Every other attribute the API reference names, once each. -->
+    <io.hyperswitch.paymentmethods.CardFieldView
+        android:id="@+id/cardholderName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elementType="cardholderName"
+        app:label="Name on card"
+        app:fieldLabelBehavior="floating"
+        app:errorDisplay="colorOnly"
+        app:unstyled="false"
+        app:cvcIcon="hidden"
+        app:cardBrandIcon="hideGeneric" />
+</LinearLayout>

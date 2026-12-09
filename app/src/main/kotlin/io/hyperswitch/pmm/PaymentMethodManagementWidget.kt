@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.runtime.ReactSurfaceView
+import io.hyperswitch.R
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.pmm.react.PMMProtocol
 import io.hyperswitch.pmm.react.PaymentMethodManagementEventTarget
@@ -53,6 +54,9 @@ class PaymentMethodManagementWidget internal constructor(
         val surface = ReactSurfaceImpl(context, PMMProtocol.COMPONENT, props)
         val view = ReactSurfaceView(context, surface)
         SurfaceOwners.attach(view, events)
+        /* Held by this view under the SDK's own key (the default tag is the app's): SurfaceOwners keeps it
+           weakly, and nothing reads `events` again, so R8 removes the field in release builds. */
+        setTag(R.id.hs_event_target, events)
         surface.attachView(view)
         surface.attach(runtime.reactHost)
         this.surface = surface
@@ -125,6 +129,7 @@ class PaymentMethodManagementWidget internal constructor(
         )
         val surface = surface ?: return
         this.surface = null
+        setTag(R.id.hs_event_target, null)
         surfaceView?.let { SurfaceOwners.attach(it, null) }
         surfaceView = null
         surface.stop()
