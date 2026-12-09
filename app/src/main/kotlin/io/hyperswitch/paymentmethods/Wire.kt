@@ -16,9 +16,20 @@ import java.util.WeakHashMap
 
 internal typealias WireMap = Map<String, Any>
 
-/** Leaves out the keys whose value is null, so an unset option stays unset in the bundle. */
+/**
+ * Leaves out the keys whose value is null, so an unset option stays unset in the bundle, and the
+ * numbers that are not finite (NaN, Infinity): JSON cannot carry them (`JSONObject.put` throws, and
+ * an update would then throw on the main thread), so such a value counts as unset too.
+ */
 internal fun wireOf(vararg entries: Pair<String, Any?>): WireMap =
-    buildMap { entries.forEach { (key, value) -> if (value != null) put(key, value) } }
+    buildMap { entries.forEach { (key, value) -> if (value != null && value.fitsJson()) put(key, value) } }
+
+/** False for a number JSON cannot carry. Not named isFinite: that would hide Kotlin's own. */
+private fun Any.fitsJson(): Boolean = when (this) {
+    is Double -> isFinite()
+    is Float -> isFinite()
+    else -> true
+}
 
 internal fun WireMap.toBundle(): Bundle = Bundle().also { bundle ->
     forEach { (key, value) ->

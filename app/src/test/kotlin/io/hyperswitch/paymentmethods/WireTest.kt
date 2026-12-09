@@ -166,6 +166,23 @@ class WireTest {
     }
 
     @Test
+    fun `a number that is not finite is left out, so an update cannot throw`() {
+        val options = CardFieldOptions(
+            placeholder = "CVC",
+            styles = FieldStyles(
+                container = ContainerStyle(borderWidth = Float.NaN, borderRadius = 4f),
+                input = InputStyle(textSize = Float.POSITIVE_INFINITY),
+            ),
+        )
+        val json = JSONObject(options.toWire().toJson())
+        val container = json.getJSONObject("styles").getJSONObject("container")
+        assertFalse(container.has("borderWidth"))
+        assertEquals(4.0, container.getDouble("borderRadius"), 0.0)
+        assertFalse(json.getJSONObject("styles").has("input"))
+        assertEquals("CVC", json.getString("placeholder"))
+    }
+
+    @Test
     fun `provider data keeps its nesting`() {
         val json = jsonOf(mapOf("routeId" to "r_1", "list" to listOf(1, "a"), "nested" to mapOf("x" to null))) as JSONObject
         assertEquals("r_1", json.getString("routeId"))
