@@ -48,8 +48,10 @@ internal fun jsonOf(value: Any?): Any? = when (value) {
     is Map<*, *> -> JSONObject().also { json -> value.forEach { (k, v) -> json.put(k.toString(), jsonOf(v)) } }
     is Iterable<*> -> JSONArray().also { json -> value.forEach { json.put(jsonOf(it)) } }
     is Array<*> -> JSONArray().also { json -> value.forEach { json.put(jsonOf(it)) } }
+    is Double -> value.also { require(it.isFinite()) { "$it is not a JSON number" } }
+    is Float -> value.also { require(it.isFinite()) { "$it is not a JSON number" } }
     is String, is Boolean, is Number -> value
-    else -> value.toString()
+    else -> throw IllegalArgumentException("${value::class.java.simpleName} is not a JSON value")
 }
 
 /**

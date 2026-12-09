@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -171,6 +172,22 @@ class WireTest {
         assertEquals(2, json.getJSONArray("list").length())
         assertTrue(json.getJSONObject("nested").isNull("x"))
     }
+
+    @Test
+    fun `provider data JSON cannot hold is refused, wherever it sits`() {
+        val refused = listOf(
+            mapOf("amount" to Double.NaN),
+            mapOf("nested" to mapOf("limit" to Double.POSITIVE_INFINITY)),
+            mapOf("list" to listOf(1, Float.NEGATIVE_INFINITY)),
+            mapOf("when" to java.util.Date(0)),
+        )
+        refused.forEach { data ->
+            assertThrows(IllegalArgumentException::class.java) { jsonOf(data) }
+        }
+        val kept = jsonOf(mapOf("amount" to 1.5, "count" to 2L)) as JSONObject
+        assertEquals(1.5, kept.getDouble("amount"), 0.0)
+        assertEquals(2L, kept.getLong("count"))
+    }
 }
 
 class TokenizeResultTest {
@@ -262,5 +279,51 @@ class TokenizeResultTest {
         assertTrue(state.card.isCardNumberValid)
         assertFalse(state.card.isExpiryValid)
         assertNull(CardDetails.from(emptyMap<String, Any>()).formattedExpiry)
+    }
+}
+
+class TokenizedCardTest {
+
+    @Test
+    fun `logging a result shows neither the tokens nor the vault's response`() {
+        val card = TokenizedCard(
+            vaultType = "hyperswitch",
+            tokens = mapOf("payment_method_token" to "token_secret_1"),
+            raw = mapOf("payment_method_token" to "token_secret_1"),
+            savedCard = SavedCard("token_secret_2", "Visa"),
+        )
+        val logged = TokenizeResult.Success(card).toString()
+        assertFalse(logged, logged.contains("token_secret"))
+        assertTrue(logged, logged.contains("payment_method_token=***"))
+        assertEquals("token_secret_1", card.paymentMethodToken)
+    }
+}
+
+/** The layout attributes name enum values by number; these must stay in the Kotlin enums' order. */
+class LayoutAttributesTest {
+
+    private val attrs = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+        .parse(java.io.File("src/main/res/values/attrs.xml"))
+
+    private fun enumOf(attr: String): Map<Int, String> {
+        val nodes = attrs.getElementsByTagName("attr")
+        val found = (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+            .first { it.getAttribute("name") == attr }
+        val values = found.getElementsByTagName("enum")
+        return (0 until values.length).associate {
+            val value = values.item(it) as org.w3c.dom.Element
+            value.getAttribute("value").toInt() to value.getAttribute("name")
+        }
+    }
+
+    private fun assertInStep(attr: String, wires: List<String>) =
+        assertEquals(attr, wires.withIndex().associate { it.index to it.value }, enumOf(attr))
+
+    @Test
+    fun `each XML enum value reads as the Kotlin value of the same name`() {
+        assertInStep("elementType", CardElementType.entries.map { it.wire })
+        assertInStep("fieldLabelBehavior", CardFieldOptions.LabelBehavior.entries.map { it.wire })
+        assertInStep("errorDisplay", CardFieldOptions.ErrorDisplay.entries.map { it.wire })
+        assertInStep("cardBrandIcon", CardFieldOptions.CardBrandIcon.entries.map { it.wire })
     }
 }

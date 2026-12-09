@@ -122,8 +122,8 @@ dependencies {
 
     // Plain JVM tests of what the Payment Methods SDK sends to its bundle. org.json is the real
     // one: android.jar only has stubs of it.
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation(rootProject.ext.testLibs.junit)
+    testImplementation(rootProject.ext.testLibs.json)
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

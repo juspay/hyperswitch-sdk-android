@@ -37,7 +37,7 @@ import org.json.JSONObject
 fun toVaultDetails(vault: JSONObject): VaultDetails {
     val data = vault.getJSONObject("vault_data")
     return if (vault.getString("vault_type") == "vgs") {
-        VaultDetails.Vgs(vaultId = data.getString("vault_id"), environment = data.optString("environment", null))
+        VaultDetails.Vgs(vaultId = data.getString("vault_id"), environment = data.optString("environment").ifEmpty { null })
     } else {
         VaultDetails.Hyperswitch(sdkAuthorization = data.getString("sdk_authorization"))
     }

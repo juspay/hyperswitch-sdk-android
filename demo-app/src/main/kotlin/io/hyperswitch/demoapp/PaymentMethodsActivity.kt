@@ -1,6 +1,7 @@
 package io.hyperswitch.demoapp
 
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -77,7 +78,16 @@ class PaymentMethodsActivity : AppCompatActivity() {
                         val json = JSONObject(value ?: "{}")
                         val publishableKey = json.getString("publishableKey")
                         val sdkAuthorization = json.getString("sdkAuthorization")
-                        runOnUiThread { show(publishableKey, sdkAuthorization) }
+                        val vault = json.optJSONObject("vault")
+                        val vaultDetails = vaultDetailsOf(vault, sdkAuthorization)
+                        runOnUiThread {
+                            if (vaultDetails != null) {
+                                show(publishableKey, vaultDetails)
+                            } else {
+                                status.text = "This demo runs on the Hyperswitch and VGS vaults; " +
+                                    "this profile uses ${vault?.text("type")}."
+                            }
+                        }
                     } catch (e: Exception) {
                         runOnUiThread { status.text = "The server did not return a session: $value" }
                     }
@@ -89,9 +99,22 @@ class PaymentMethodsActivity : AppCompatActivity() {
             })
     }
 
-    private fun show(publishableKey: String, sdkAuthorization: String) {
+    /** The vault the session's profile uses, as the demo server read it from the session. */
+    private fun vaultDetailsOf(vault: JSONObject?, sdkAuthorization: String): VaultDetails? =
+        when (vault?.text("type") ?: "hyperswitch") {
+            "hyperswitch" -> VaultDetails.Hyperswitch(sdkAuthorization)
+            "vgs" -> vault?.text("vaultId")?.let { vaultId ->
+                VaultDetails.Vgs(vaultId, vault.text("environment"), vault.text("routeId"), vault.text("cname"))
+            }
+            else -> null
+        }
+
+    private fun JSONObject.text(name: String): String? =
+        if (isNull(name)) null else optString(name).takeIf { it.isNotEmpty() }
+
+    private fun show(publishableKey: String, vaultDetails: VaultDetails) {
         val form = Hyperswitch.init(this, HyperswitchConfiguration(publishableKey = publishableKey))
-            .initPaymentMethodSession(PaymentMethodSessionConfiguration(VaultDetails.Hyperswitch(sdkAuthorization)))
+            .initPaymentMethodSession(PaymentMethodSessionConfiguration(vaultDetails))
             .createCardForm()
         cardForm = form
 
@@ -127,6 +150,9 @@ class PaymentMethodsActivity : AppCompatActivity() {
     private fun tokenize() {
         val form = cardForm ?: return
         tokenize.isEnabled = false
+        /* A new save starts over: whatever card was saved before is no longer the one shown. */
+        savedToken = null
+        pay.visibility = View.GONE
         status.text = "Tokenizing…"
         form.tokenize { result ->
             when (result) {
@@ -145,13 +171,24 @@ class PaymentMethodsActivity : AppCompatActivity() {
         }
     }
 
-    /** The merchant's server's part: a payment confirmed with the saved card's token. */
+    /**
+     * The merchant's server's part: a payment confirmed with the saved card's token. Once per
+     * token, never retried: an answer lost on the way back may hide a payment that went through,
+     * and a second try would charge again. To pay again, save the card again.
+     */
     private fun payWithToken() {
         val token = savedToken ?: return
+        val server = serverUrl()
+        if (!mayCarryToken(server)) {
+            status.text = "Not sending the token over plain HTTP to ${Uri.parse(server).host}. " +
+                "Use HTTPS, or the emulator's 10.0.2.2."
+            return
+        }
+        savedToken = null
         pay.isEnabled = false
         status.text = "Paying with the token on the server…"
 
-        reset().post("${serverUrl()}/confirm-with-token")
+        reset().post("$server/confirm-with-token")
             .header("Content-Type" to "application/json")
             .body(JSONObject().put("paymentToken", token).toString())
             .responseString(object : Handler<String?> {
@@ -163,7 +200,6 @@ class PaymentMethodsActivity : AppCompatActivity() {
                         status.text = if (outcome == "succeeded") {
                             "Payment $paymentId: succeeded"
                         } else {
-                            pay.isEnabled = true
                             "Payment $paymentId: $outcome ${errorOf(json)}".trim()
                         }
                     }
@@ -172,11 +208,20 @@ class PaymentMethodsActivity : AppCompatActivity() {
                 override fun failure(error: FuelError) {
                     val body = runCatching { JSONObject(String(error.response.data)) }.getOrNull()
                     runOnUiThread {
-                        pay.isEnabled = true
-                        status.text = "Payment failed: ${errorOf(body).ifEmpty { error.message.orEmpty() }}"
+                        status.text = if (body == null) {
+                            "No answer from the server: the payment may have gone through. Not retried."
+                        } else {
+                            "Payment failed: ${errorOf(body).ifEmpty { body.optString("error") }}"
+                        }
                     }
                 }
             })
+    }
+
+    /** Plain HTTP only to this machine (the emulator reaches it as 10.0.2.2); anywhere else, HTTPS. */
+    private fun mayCarryToken(url: String): Boolean {
+        val uri = Uri.parse(url)
+        return uri.scheme == "https" || uri.host in setOf("10.0.2.2", "localhost", "127.0.0.1")
     }
 
     private fun errorOf(json: JSONObject?): String {

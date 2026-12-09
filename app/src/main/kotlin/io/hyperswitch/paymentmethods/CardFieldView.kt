@@ -2,11 +2,11 @@ package io.hyperswitch.paymentmethods
 
 import android.content.Context
 import android.os.Bundle
-import android.os.Looper
 import android.util.AttributeSet
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.runtime.ReactSurfaceView
 import io.hyperswitch.R
@@ -35,11 +35,12 @@ class CardFieldView : FrameLayout {
         form: CardForm,
         elementType: CardElementType,
         options: CardFieldOptions,
+        start: Boolean = true,
     ) : super(context) {
         this.elementType = elementType
         this.options = options
         this.form = form
-        start(form)
+        if (start) start(form)
     }
 
     /** From a layout. Shows nothing until [CardForm.bind] makes it part of a form. */
@@ -109,7 +110,9 @@ class CardFieldView : FrameLayout {
     }
 
     private fun start(form: CardForm) {
-        val props = options.toWire().toBundle().apply {
+        /* A saved card stays out of the screen's first props, which React Native prints in
+           development builds. It follows as an update once the field is drawn, as one chosen later would. */
+        val props = options.copy(savedCard = null).toWire().toBundle().apply {
             putString("type", PaymentMethodsProtocol.FIELD_TYPE)
             putInt("protocolVersion", PaymentMethodsProtocol.VERSION)
             putString("formId", form.formId)
@@ -130,6 +133,7 @@ class CardFieldView : FrameLayout {
         surface.attach(form.runtime.reactHost)
         surface.start()
         this.surface = surface
+        if (options.savedCard != null) updateWaiting = true
 
         /* The width is the app's to decide and the height is the field's. */
         addView(view, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -175,12 +179,13 @@ class CardFieldView : FrameLayout {
 
     /**
      * Changes the field's options. An option set in [options] replaces the field's; one left null
-     * keeps it. Give a CVC field its [SavedCard] this way when the card is chosen after the
+     * keeps it, so an option cannot be taken away once set (a [SavedCard] included): make a new
+     * field for that. Give a CVC field its [SavedCard] this way when the card is chosen after the
      * field is on screen.
      */
     fun update(options: CardFieldOptions) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            post { update(options) }
+        if (!UiThreadUtil.isOnUiThread()) {
+            UiThreadUtil.runOnUiThread { update(options) }
             return
         }
         this.options = options.over(this.options)

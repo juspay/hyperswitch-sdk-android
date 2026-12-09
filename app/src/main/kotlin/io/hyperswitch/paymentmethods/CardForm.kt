@@ -4,11 +4,10 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.UiThreadUtil
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.paymentmethods.react.PaymentMethodsEventTarget
 import io.hyperswitch.paymentmethods.react.PaymentMethodsProtocol
@@ -18,6 +17,7 @@ import java.lang.ref.WeakReference
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONException
 
 /**
  * One card form. It hands out its fields as views to place anywhere; they are one form
@@ -86,14 +86,13 @@ class CardForm internal constructor(
      * The one tokenize in flight. Calls made while it runs join it and get its result. Before the
      * form is ready it waits, with no command id, for up to [readyTimeoutMs].
      */
-    private class Tokenizing(val providerData: Map<String, Any?>?) {
+    private class Tokenizing(val providerData: String?) {
         var commandId: String? = null
         val callbacks = mutableListOf<(TokenizeResult) -> Unit>()
         lateinit var timeout: Runnable
     }
 
     private var tokenizing: Tokenizing? = null
-    private val main = Handler(Looper.getMainLooper())
 
     /** Its own fields, so that [close] can end their screens too. Not a lookup of any kind. */
     private val fields = mutableListOf<WeakReference<CardFieldView>>()
@@ -150,18 +149,36 @@ class CardForm internal constructor(
     fun cardholderNameField(options: CardFieldOptions = CardFieldOptions(), context: Context = activity) =
         field(CardElementType.CARDHOLDER_NAME, options, context)
 
+    /** A field asked for after [close] shows nothing, as a closed form's fields do. */
     private fun field(elementType: CardElementType, options: CardFieldOptions, context: Context): CardFieldView =
-        CardFieldView(context, this, elementType, options.over(fieldDefaults)).also { fields.add(WeakReference(it)) }
+        CardFieldView(context, this, elementType, options.over(fieldDefaults), start = !closed)
+            .also { if (!closed) keep(it) }
+
+    /**
+     * One field of each kind, as the bundle keeps them (a fragment whose view is recreated makes a
+     * new one): the newer field takes over and the older one goes blank, so no command goes to a
+     * field the shopper no longer sees.
+     */
+    private fun keep(field: CardFieldView) {
+        fields.removeAll { ref ->
+            val other = ref.get()
+            val replaced = other != null && other !== field && other.elementType == field.elementType
+            if (replaced) other?.stop()
+            other == null || replaced
+        }
+        fields.add(WeakReference(field))
+    }
 
     /**
      * Makes fields declared in a layout (`<io.hyperswitch.paymentmethods.CardFieldView>`) part of
      * this form. Until then they show nothing. A field already in this form is left as it is; one
-     * in another form is refused.
+     * in another form is refused. A field of a kind the form already has replaces the older one,
+     * which goes blank.
      */
     fun bind(vararg fields: CardFieldView) = onMain {
         if (closed) return@onMain
         fields.forEach { field ->
-            if (field.bindTo(this, fieldDefaults)) this.fields.add(WeakReference(field))
+            if (field.bindTo(this, fieldDefaults)) keep(field)
         }
     }
 
@@ -170,7 +187,13 @@ class CardForm internal constructor(
     /**
      * Sends the card to the vault and returns its token. Never throws: a card that cannot be
      * tokenized is a [TokenizeResult.Failure], and the fields show why. [providerData] is passed
-     * to the vault's own tokenize call; the Hyperswitch vault needs none.
+     * to the vault's own tokenize call; the Hyperswitch vault needs none. It must hold only JSON
+     * values (a map, list, string, boolean or finite number), or the call fails with
+     * `invalid_provider_data`.
+     *
+     * A call made while another is running joins it and gets its result: its own [providerData]
+     * is not used. With VGS, a second call with a different `routeId` gets the first call's
+     * result, so wait for one call to finish before making one that needs other provider data.
      */
     @JvmSynthetic
     suspend fun tokenize(providerData: Map<String, Any?>? = null): TokenizeResult =
@@ -184,12 +207,23 @@ class CardForm internal constructor(
             callback(TokenizeResult.Failure(TokenizeError.local("form_unavailable", it.message)))
             return@onMain
         }
+        /* Written out before anything waits on it: a value JSON cannot hold fails this call alone,
+           never a request already marked as running. */
+        val providerJson = try {
+            providerData?.let { jsonOf(it).toString() }
+        } catch (error: IllegalArgumentException) {
+            callback(TokenizeResult.Failure(TokenizeError.local("invalid_provider_data", "providerData: ${error.message}")))
+            return@onMain
+        } catch (error: JSONException) {
+            callback(TokenizeResult.Failure(TokenizeError.local("invalid_provider_data", "providerData: ${error.message}")))
+            return@onMain
+        }
         /* Concurrent calls share one request and its result. */
         tokenizing?.let {
             it.callbacks.add(callback)
             return@onMain
         }
-        val next = Tokenizing(providerData).also { it.callbacks.add(callback) }
+        val next = Tokenizing(providerJson).also { it.callbacks.add(callback) }
         next.timeout = Runnable {
             if (tokenizing === next && next.commandId == null) {
                 finish(
@@ -201,7 +235,7 @@ class CardForm internal constructor(
             }
         }
         tokenizing = next
-        if (phase is Phase.Ready) start(next) else main.postDelayed(next.timeout, readyTimeoutMs)
+        if (phase is Phase.Ready) start(next) else UiThreadUtil.runOnUiThread(next.timeout, readyTimeoutMs)
     }
 
     /** Ends the form and clears the card. Its fields go blank. Safe to call more than once. */
@@ -211,7 +245,13 @@ class CardForm internal constructor(
         surface = null
         fields.forEach { it.get()?.stop() }
         fields.clear()
-        settle(Phase.Failed("The card form was closed."))
+        /* A ready form is over too: its screen is gone, so nothing sent to it would be answered. */
+        val closedPhase = Phase.Failed("The card form was closed.")
+        when (phase) {
+            Phase.Opening -> settle(closedPhase)
+            Phase.Ready -> phase = closedPhase
+            is Phase.Failed -> Unit
+        }
         tokenizing?.let {
             finish(it, TokenizeResult.Failure(TokenizeError.local("form_unavailable", "The card form was closed.")))
         }
@@ -239,14 +279,17 @@ class CardForm internal constructor(
     }
 
     private fun start(next: Tokenizing) {
-        main.removeCallbacks(next.timeout)
+        UiThreadUtil.removeOnUiThread(next.timeout)
         val commandId = UUID.randomUUID().toString()
         next.commandId = commandId
-        send(commandId, "tokenize", null, providerData = next.providerData?.let { jsonOf(it).toString() })
+        /* No screen to send it to: answer now rather than wait for a reply that cannot come. */
+        if (!send(commandId, "tokenize", null, providerData = next.providerData)) {
+            finish(next, TokenizeResult.Failure(TokenizeError.local("form_unavailable", "The card form was closed.")))
+        }
     }
 
     private fun finish(done: Tokenizing, result: TokenizeResult) {
-        main.removeCallbacks(done.timeout)
+        UiThreadUtil.removeOnUiThread(done.timeout)
         if (tokenizing === done) tokenizing = null
         done.callbacks.toList().forEach { it(result) }
     }
@@ -257,8 +300,8 @@ class CardForm internal constructor(
         elementType: CardElementType?,
         providerData: String? = null,
         options: String? = null,
-    ) {
-        val rootTag = surface?.rootTag ?: return
+    ): Boolean {
+        val rootTag = surface?.rootTag ?: return false
         runtime.send(
             Arguments.createMap().apply {
                 putInt("rootTag", rootTag)
@@ -270,6 +313,7 @@ class CardForm internal constructor(
                 options?.let { putString("options", it) }
             }
         )
+        return true
     }
 
     private fun whenFormSettles(work: () -> Unit) {
@@ -348,7 +392,7 @@ class CardForm internal constructor(
     }
 
     private fun onMain(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+        if (UiThreadUtil.isOnUiThread()) block() else UiThreadUtil.runOnUiThread(block)
     }
 
     private companion object {

@@ -139,6 +139,11 @@ data class TokenizedCard(
     val card: CardDetails? = null,
 ) {
     val paymentMethodToken: String? get() = tokens["payment_method_token"]
+
+    /** The tokens and the vault's response stay out of logs, as [SavedCard] and [VaultDetails] values do. */
+    override fun toString() =
+        "TokenizedCard(vaultType=$vaultType, tokens=${tokens.keys.map { "$it=***" }}, raw=${if (raw == null) "null" else "***"}, " +
+            "savedCard=$savedCard, card=$card)"
 }
 
 data class TokenizeError(val kind: Kind, val code: String, val message: String) {
