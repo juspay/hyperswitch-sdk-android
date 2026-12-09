@@ -154,26 +154,50 @@ class CardForm internal constructor(
         CardFieldView(context, this, elementType, options.over(fieldDefaults), start = !closed)
             .also { if (!closed) keep(it) }
 
-    /**
-     * One field of each kind, as the bundle keeps them (a fragment whose view is recreated makes a
-     * new one): the newer field takes over and the older one goes blank, so no command goes to a
-     * field the shopper no longer sees.
-     */
     private fun keep(field: CardFieldView) {
+        fields.removeAll { it.get() == null }
+        fields.add(WeakReference(field))
+        if (field.isAttachedToWindow) fieldShown(field)
+    }
+
+    /**
+     * The docs' rule: a form takes one field of each type, and a type added twice makes [tokenize]
+     * return `incomplete_field_set`. Two fields of a type both on screen therefore both stay, and
+     * the bundle reports them. A field that was on screen and has left it is one the app has moved
+     * on from (a fragment whose view was recreated, a field removed for another), so when its
+     * successor is shown it goes blank and leaves the form; no command goes to a field the shopper
+     * no longer sees. A field not shown yet is not judged: an app may make all its fields first.
+     */
+    internal fun fieldShown(field: CardFieldView) =
+        retire(field.elementType) { it !== field && it.wasShown && !it.isAttachedToWindow }
+
+    /**
+     * A field leaving the screen while another of its type is shown has been replaced by it. Judged
+     * after the detach has finished (a view is not taken apart while it is being detached), and
+     * only if the field is still off screen by then.
+     */
+    internal fun fieldHidden(field: CardFieldView) = UiThreadUtil.runOnUiThread {
+        if (closed || field.isAttachedToWindow) return@runOnUiThread
+        val successorShown = fields.any { ref ->
+            ref.get().let { it != null && it !== field && it.elementType == field.elementType && it.isAttachedToWindow }
+        }
+        if (successorShown) retire(field.elementType) { it === field }
+    }
+
+    private fun retire(elementType: CardElementType, which: (CardFieldView) -> Boolean) {
         fields.removeAll { ref ->
             val other = ref.get()
-            val replaced = other != null && other !== field && other.elementType == field.elementType
-            if (replaced) other?.stop()
-            other == null || replaced
+            val retired = other != null && other.elementType == elementType && which(other)
+            if (retired) other?.stop()
+            other == null || retired
         }
-        fields.add(WeakReference(field))
     }
 
     /**
      * Makes fields declared in a layout (`<io.hyperswitch.paymentmethods.CardFieldView>`) part of
      * this form. Until then they show nothing. A field already in this form is left as it is; one
-     * in another form is refused. A field of a kind the form already has replaces the older one,
-     * which goes blank.
+     * in another form is refused. A field of a type the form already shows makes [tokenize] return
+     * `incomplete_field_set`; one whose earlier field is off screen replaces it.
      */
     fun bind(vararg fields: CardFieldView) = onMain {
         if (closed) return@onMain
@@ -302,7 +326,9 @@ class CardForm internal constructor(
         options: String? = null,
     ): Boolean {
         val rootTag = surface?.rootTag ?: return false
-        runtime.send(
+        /* False when the bridge has gone (no module, or it threw): nothing will answer, so the
+           caller must, or a tokenize would wait for a reply that never comes. */
+        return runtime.send(
             Arguments.createMap().apply {
                 putInt("rootTag", rootTag)
                 putString("formId", formId)
@@ -313,7 +339,6 @@ class CardForm internal constructor(
                 options?.let { putString("options", it) }
             }
         )
-        return true
     }
 
     private fun whenFormSettles(work: () -> Unit) {

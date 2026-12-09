@@ -171,11 +171,13 @@ class CardFieldView : FrameLayout {
         measuredContentHeight = measuredHeight
     }
 
-    fun focus() { form?.send("focus", elementType) }
+    /* Commands go to the form by field type, so a field that has gone blank (its form closed, or
+       another field of its type replaced it) sends none: it would reach the field that took its place. */
+    fun focus() { if (surface != null) form?.send("focus", elementType) }
 
-    fun blur() { form?.send("blur", elementType) }
+    fun blur() { if (surface != null) form?.send("blur", elementType) }
 
-    fun clear() { form?.send("clear", elementType) }
+    fun clear() { if (surface != null) form?.send("clear", elementType) }
 
     /**
      * Changes the field's options. An option set in [options] replaces the field's; one left null
@@ -195,7 +197,22 @@ class CardFieldView : FrameLayout {
         if (drawn) form.sendUpdate(elementType, this.options) else updateWaiting = true
     }
 
-    /** Ends this field's screen. The form calls it when the form closes. */
+    /** The field has been on screen, so leaving it means the app moved on from it (see [CardForm.fieldShown]). */
+    internal var wasShown = false
+        private set
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        wasShown = true
+        if (surface != null) form?.fieldShown(this)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (surface != null) form?.fieldHidden(this)
+    }
+
+    /** Ends this field's screen. The form calls it when the form closes, or when another field of its type replaces it. */
     internal fun stop() {
         val surface = surface ?: return
         this.surface = null

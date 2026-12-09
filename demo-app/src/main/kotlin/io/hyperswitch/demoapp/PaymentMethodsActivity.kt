@@ -15,6 +15,7 @@ import com.github.kittinunf.fuel.Fuel.reset
 import com.github.kittinunf.fuel.core.FuelError
 import com.github.kittinunf.fuel.core.Handler
 import io.hyperswitch.model.HyperswitchConfiguration
+import io.hyperswitch.model.HyperswitchEnvironment
 import io.hyperswitch.paymentmethods.CardFieldOptions
 import io.hyperswitch.paymentmethods.CardForm
 import io.hyperswitch.paymentmethods.PaymentMethodSessionConfiguration
@@ -113,7 +114,10 @@ class PaymentMethodsActivity : AppCompatActivity() {
         if (isNull(name)) null else optString(name).takeIf { it.isNotEmpty() }
 
     private fun show(publishableKey: String, vaultDetails: VaultDetails) {
-        val form = Hyperswitch.init(this, HyperswitchConfiguration(publishableKey = publishableKey))
+        /* The SDK goes by `environment` (PROD unless named), as the docs say; this demo's server
+           hands out a sandbox or a live key, so the demo names the environment that key belongs to. */
+        val environment = if (publishableKey.startsWith("pk_snd_")) HyperswitchEnvironment.SANDBOX else HyperswitchEnvironment.PROD
+        val form = Hyperswitch.init(this, HyperswitchConfiguration(publishableKey = publishableKey, environment = environment))
             .initPaymentMethodSession(PaymentMethodSessionConfiguration(vaultDetails))
             .createCardForm()
         cardForm = form
