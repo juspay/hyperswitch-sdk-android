@@ -1,0 +1,32 @@
+/*
+ * io.hyperswitch:hyperswitch-sdk-android-payment-methods: the Payment Methods SDK (io.hyperswitch.paymentmethods)
+ * and its bundle. Mirrors iOS's HyperswitchPaymentMethods: it runs on the shared React Native and
+ * entry point, not on the payment sheet (hyperswitch-sdk-android).
+ */
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+group = "io.hyperswitch"
+version = paymentMethodsVersion
+
+android {
+    namespace 'io.hyperswitch.paymentmethods'
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+    }
+}
+
+dependencies {
+    api project(':hyperswitch-sdk-android-shared')
+    implementation project(':hyperswitch-sdk-android-react-native')
+    implementation libs.androidx.annotation
+    implementation libs.kotlin.coroutines
+    // Plain JVM tests of what the SDK sends to its bundle. org.json is the real one: android.jar
+    // only has stubs of it.
+    testImplementation(rootProject.ext.testLibs.junit)
+    testImplementation(rootProject.ext.testLibs.json)
+}

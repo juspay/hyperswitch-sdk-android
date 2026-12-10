@@ -1,0 +1,18 @@
+/*
+ * Compile-time names for hyperswitch-sdk-android-shared: the payment sheet's PaymentSession and Elements,
+ * which HyperswitchInstance returns. The real classes are hyperswitch-sdk-android's. The shared library
+ * cannot depend on the payment sheet, which depends on it, so it compiles against these instead.
+ * compileOnly there: never packaged, never published (runtimeDepsExcluded in the root build.gradle).
+ */
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'io.hyperswitch.shared.stubs'
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+    }
+}

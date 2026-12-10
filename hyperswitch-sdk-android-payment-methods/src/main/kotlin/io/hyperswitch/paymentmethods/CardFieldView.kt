@@ -9,7 +9,6 @@ import android.widget.FrameLayout
 import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.runtime.ReactSurfaceView
-import io.hyperswitch.R
 import io.hyperswitch.paymentmethods.react.PaymentMethodsEventTarget
 import io.hyperswitch.paymentmethods.react.PaymentMethodsProtocol
 import io.hyperswitch.react.SurfaceOwners

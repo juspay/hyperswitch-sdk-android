@@ -2,7 +2,9 @@ apply plugin: "com.android.library"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "kotlin-parcelize"
 
-ext.set("react.internal.libraryModeAppModule", "true")
+// The payment sheet's bundle only: React Native itself (autolinking, codegen, native libraries) is
+// hyperswitch-sdk-android-react-native's, the build's one React Native app module.
+ext.set("react.internal.libraryModeBundleModule", "true")
 
 apply plugin: "com.facebook.react"
 
@@ -58,8 +60,6 @@ react {
     //   The list of flags to pass to the Hermes compiler. By default is "-O", "-output-source-map"
     // hermesFlags = ["-O", "-output-source-map"]
 
-    /* Autolinking */
-    autolinkLibrariesWithApp()
 }
 
 /**
@@ -89,11 +89,6 @@ android {
         buildConfigField "String", "VERSION_NAME", "\"${sdkVersion}\""
         consumerProguardFiles "consumer-rules.pro"
     }
-    sourceSets {
-        // HostEnvironment for the native SDK. Hosts that compile src/main themselves (the React
-        // Native wrapper) bring their own copy instead of this directory.
-        main.kotlin.srcDir "src/sdkHost/kotlin"
-    }
     buildTypes {
         release {
             minifyEnabled enableProguardInReleaseBuilds
@@ -107,23 +102,9 @@ android {
     }
 }
 
-tasks.matching { it.name.startsWith("bundle") && it.name.endsWith("Aar") }.configureEach {
-    exclude "**/libc++_shared.so"
-    exclude "**/libfbjni.so"
-    exclude "**/libjsi.so"
-    exclude "**/libreactnative.so"
-    exclude "**/libhermes.so"
-    exclude "**/libhermestooling.so"
-}
-
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     api("com.facebook.react:react-android")
-
-    // Plain JVM tests of what the Payment Methods SDK sends to its bundle. org.json is the real
-    // one: android.jar only has stubs of it.
-    testImplementation(rootProject.ext.testLibs.junit)
-    testImplementation(rootProject.ext.testLibs.json)
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
@@ -132,5 +113,7 @@ dependencies {
     }
     implementation project(':hyperswitch-sdk-android-logger')
     api project(':hyperswitch-sdk-android-api')
+    api project(':hyperswitch-sdk-android-shared')
+    api project(':hyperswitch-sdk-android-react-native')
     implementation project(':hyperswitch-sdk-android-webview-utils')
 }

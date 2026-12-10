@@ -1,14 +1,12 @@
 package io.hyperswitch.react
 
 import android.app.Application
-import android.content.Context
 import com.facebook.react.ReactPackage
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import com.facebook.react.soloader.OpenSourceMergedSoMapping
 import com.facebook.react.uimanager.DisplayMetricsHolder
 import com.facebook.soloader.SoLoader
-import io.hyperswitch.BuildConfig
-import io.hyperswitch.R
+import io.hyperswitch.reactnative.BuildConfig
 import io.hyperswitch.logs.CrashHandler
 
 /**
@@ -43,36 +41,10 @@ internal object HostEnvironment {
     fun reactPackages(application: Application, host: SdkHost): MutableList<ReactPackage> =
         PackageList(application).packages
 
-    /** Where [host]'s bundle loads from: an `assets://` URL, or a file path. */
-    fun bundlePath(application: Application, host: SdkHost): String = when (host) {
-        SdkHost.PAYMENTS -> getBundleFromAirborne(application)
-        else -> "assets://${host.bundleAssetName}"
-    }
+    /** Where [host]'s bundle loads from by default: the app's assets. */
+    fun bundlePath(application: Application, host: SdkHost): String = "assets://${host.bundleAssetName}"
 
     val allowPackagerServerAccess: Boolean = true
 
     val useDevSupport: Boolean = BuildConfig.DEBUG
-
-    /** OTA bundle path if configured, else the bundled asset. */
-    private fun getBundleFromAirborne(application: Application): String {
-        try {
-            val airborneUrl = application.getString(R.string.hyperOTAEndPoint)
-            if (airborneUrl != "hyperOTA_END_POINT_") {
-                val airborneClass = Class.forName("io.hyperswitch.airborne.AirborneOTA")
-                val constructor = airborneClass.getConstructor(
-                    Context::class.java,
-                    String::class.java,
-                    String::class.java
-                )
-                val instance = constructor.newInstance(
-                    application.applicationContext,
-                    BuildConfig.VERSION_NAME,
-                    airborneUrl
-                )
-                val getBundlePath = airborneClass.getMethod("getBundlePath")
-                return getBundlePath.invoke(instance) as String
-            }
-        } catch (_: Exception) {}
-        return "assets://${SdkHost.PAYMENTS.bundleAssetName}"
-    }
 }

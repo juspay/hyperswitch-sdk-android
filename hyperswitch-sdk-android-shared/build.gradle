@@ -1,0 +1,31 @@
+/*
+ * io.hyperswitch:hyperswitch-sdk-android-shared: the SDK's entry point (Hyperswitch, HyperswitchInstance),
+ * shared by every Hyperswitch SDK, without React Native. Mirrors iOS's HyperswitchShared.
+ * Payment sessions and elements belong to the payment sheet (hyperswitch-sdk-android), found at run
+ * time by PaymentsRuntime; their class names come from the stubs below, at compile time only.
+ * Released with hyperswitch-sdk-android, at its version.
+ */
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+group = "io.hyperswitch"
+version = sdkVersion
+
+android {
+    namespace 'io.hyperswitch.shared'
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+        consumerProguardFiles "consumer-rules.pro"
+    }
+}
+
+dependencies {
+    api project(':hyperswitch-sdk-android-api')
+    implementation libs.androidx.annotation
+    implementation libs.kotlin.coroutines
+    compileOnly project(':hyperswitch-sdk-android-shared-stubs')
+}

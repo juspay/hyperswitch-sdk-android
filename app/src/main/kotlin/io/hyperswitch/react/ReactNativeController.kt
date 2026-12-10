@@ -1,17 +1,13 @@
 package io.hyperswitch.react
 
 import android.app.Application
+import android.content.Context
 import com.facebook.react.ReactHost
-import io.hyperswitch.logs.EventName
-import io.hyperswitch.logs.HSLog
-import io.hyperswitch.logs.HyperLogManager
-import io.hyperswitch.logs.LogCategory
-import java.util.concurrent.atomic.AtomicBoolean
+import io.hyperswitch.BuildConfig
+import io.hyperswitch.R
 
 /** Process-wide React Native setup and the one shared runtime. */
 object ReactNativeController {
-
-    private val isInitialized = AtomicBoolean(false)
 
     @Volatile
     private var application: Application? = null
@@ -26,30 +22,15 @@ object ReactNativeController {
         })
     }
 
-    fun getIsInitialized(): Boolean = isInitialized.get()
+    fun getIsInitialized(): Boolean = ReactNativeBootstrap.initialized
 
     /** One-time, process-wide. Safe to call repeatedly. */
     fun initialize(application: Application) {
-        try {
-            synchronized(this) {
-                if (isInitialized.get()) return
-                this.application = application
-
-                HostEnvironment.installCrashHandler(application)
-                HostEnvironment.bootstrapReactNative(application)
-
-                isInitialized.set(true)
-            }
-        } catch (e: Exception) {
-            HyperLogManager.addLog(
-                HSLog.LogBuilder()
-                    .value("Failed to initialize Hyperswitch SDK: ${e.message}")
-                    .category(LogCategory.API)
-                    .eventName(EventName.CRASH_EVENT)
-                    .logType("error")
-                    .build()
-            )
+        synchronized(this) {
+            if (this.application == null) this.application = application
         }
+        // React Native itself is set up once per process, by whichever SDK starts first.
+        ReactNativeBootstrap.initialize(application)
     }
 
     /**
@@ -65,7 +46,35 @@ object ReactNativeController {
     /** Called once, from [runtime]. */
     internal fun createReactHost(application: Application, runtime: HyperReactRuntime): ReactHost {
         initialize(application)
-        return createSdkReactHost(application, SdkHost.PAYMENTS, HyperPackage(runtime))
+        return createSdkReactHost(
+            application,
+            SdkHost.PAYMENTS,
+            HyperPackage(runtime),
+            bundlePath = getBundleFromAirborne(application),
+        )
+    }
+
+    /** OTA bundle path if configured, else the bundled asset. */
+    private fun getBundleFromAirborne(application: Application): String {
+        try {
+            val airborneUrl = application.getString(R.string.hyperOTAEndPoint)
+            if (airborneUrl != "hyperOTA_END_POINT_") {
+                val airborneClass = Class.forName("io.hyperswitch.airborne.AirborneOTA")
+                val constructor = airborneClass.getConstructor(
+                    Context::class.java,
+                    String::class.java,
+                    String::class.java
+                )
+                val instance = constructor.newInstance(
+                    application.applicationContext,
+                    BuildConfig.VERSION_NAME,
+                    airborneUrl
+                )
+                val getBundlePath = airborneClass.getMethod("getBundlePath")
+                return getBundlePath.invoke(instance) as String
+            }
+        } catch (_: Exception) {}
+        return "assets://${SdkHost.PAYMENTS.bundleAssetName}"
     }
 
 }

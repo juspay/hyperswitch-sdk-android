@@ -1,6 +1,7 @@
 package io.hyperswitch.sdk
 
 import android.app.Activity
+import androidx.annotation.RestrictTo
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import kotlinx.coroutines.CoroutineScope
@@ -12,20 +13,23 @@ import kotlinx.coroutines.withContext
 /**
  * A configured SDK instance. Sessions and elements created from it share the one React
  * host; the instance itself holds no runtime state beyond the configuration.
+ *
+ * Payment sessions and elements are the payment sheet's (hyperswitch-sdk-android), reached
+ * through [PaymentsRuntime]; each other SDK reads [activity] and [hsConfig] from here.
  */
 class HyperswitchInstance internal constructor(
-    internal val activity: Activity,
-    internal val hsConfig: HyperswitchBaseConfiguration?,
+    /** For the SDK's own libraries. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val activity: Activity,
+    /** For the SDK's own libraries. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val hsConfig: HyperswitchBaseConfiguration?,
 ) {
 
     /** Resolves once the session's prefetch surface is running under these credentials. */
     @JvmSynthetic
-    suspend fun initPaymentSession(config: PaymentSessionConfiguration): PaymentSession {
-        val session = PaymentSession(activity, hsConfig, config)
-        session.initPaymentSession(config)
-        session.awaitReady()
-        return session
-    }
+    suspend fun initPaymentSession(config: PaymentSessionConfiguration): PaymentSession =
+        PaymentsRuntime.require().initPaymentSession(this, config)
 
     fun initPaymentSession(
         config: PaymentSessionConfiguration,
@@ -39,7 +43,7 @@ class HyperswitchInstance internal constructor(
 
     @JvmSynthetic
     suspend fun elements(config: PaymentSessionConfiguration): Elements =
-        Elements(activity, hsConfig, config).also { it.getPaymentSession().awaitReady() }
+        PaymentsRuntime.require().elements(this, config)
 
     fun elements(config: PaymentSessionConfiguration, onResult: (Elements) -> Unit) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {

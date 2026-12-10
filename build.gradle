@@ -37,13 +37,16 @@ rootProject.allprojects {
 
 def runtimeDeps = [
         'react-native-inappbrowser-reborn',
+        'react-native-safe-area-context',
         'react-native-svg',
         'sentry_react-native',
 ]
 
 def runtimeDepsExcluded = [
         'demo-app',
-        'demo-app-lite'
+        'demo-app-lite',
+        // Compile-time names only (hyperswitch-sdk-android-shared-stubs/build.gradle).
+        'hyperswitch-sdk-android-shared-stubs',
 ]
 
 def runtimeDepsOptional = [
@@ -55,6 +58,27 @@ def runtimeDepsOptional = [
         'juspay-tech_react-native-hyperswitch-scancard',
         'react-native-klarna-inapp-sdk',
 ]
+
+/*
+ * The React Native libraries published from this build must not carry React Native's own native
+ * libraries: an app gets those once, from react-android and hermes-android, and a second copy fails
+ * its build ("2 files found with path 'lib/arm64-v8a/libc++_shared.so'"). The SDK's React Native
+ * module excludes the same files (hyperswitch-sdk-android-react-native/build.gradle).
+ */
+subprojects {
+    plugins.withId('com.android.library') {
+        if (runtimeDeps.contains(project.name) || runtimeDepsOptional.contains(project.name)) {
+            android.packagingOptions {
+                exclude "**/libc++_shared.so"
+                exclude "**/libfbjni.so"
+                exclude "**/libjsi.so"
+                exclude "**/libreactnative.so"
+                exclude "**/libhermes.so"
+                exclude "**/libhermestooling.so"
+            }
+        }
+    }
+}
 
 def configurePomMetadata = { root ->
     root.appendNode('name', 'Hyperswitch SDK for Android')
@@ -86,7 +110,7 @@ gradle.projectsEvaluated {
 
             def dependencies = root.appendNode('dependencies')
             configurations.getByName('releaseCompileClasspath').getResolvedConfiguration().getFirstLevelModuleDependencies().each {
-                if (!runtimeDepsOptional.contains(it.moduleName)) {
+                if (!runtimeDepsOptional.contains(it.moduleName) && !runtimeDepsExcluded.contains(it.moduleName)) {
                     def dependency = dependencies.appendNode('dependency')
                     dependency.appendNode('groupId', it.moduleGroup)
                     dependency.appendNode('artifactId', it.moduleName)

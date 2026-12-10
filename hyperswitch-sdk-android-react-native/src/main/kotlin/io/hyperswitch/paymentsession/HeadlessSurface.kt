@@ -2,6 +2,7 @@ package io.hyperswitch.paymentsession
 
 import android.content.Context
 import android.os.Bundle
+import androidx.annotation.RestrictTo
 import com.facebook.react.ReactHost
 import com.facebook.react.interfaces.TaskInterface
 import com.facebook.react.runtime.ReactSurfaceImpl
@@ -16,7 +17,8 @@ import kotlinx.coroutines.withContext
  * but only a view-backed surface can be resolved by root tag, and that is how
  * the native modules find [owner] when JS replies.
  */
-internal class HeadlessSurface private constructor(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+class HeadlessSurface private constructor(
     private val surface: ReactSurfaceImpl,
     private val view: ReactSurfaceView,
     private val startTask: TaskInterface<Void>,

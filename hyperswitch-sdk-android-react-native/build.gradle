@@ -1,0 +1,63 @@
+/*
+ * io.hyperswitch:hyperswitch-sdk-android-react-native: the React Native that every Hyperswitch SDK runs on.
+ * Mirrors iOS's HyperswitchReactNative. It is the SDK build's one React Native "app module": the
+ * autolinked packages (PackageList), the codegen of every SDK's native modules, and the native
+ * library that registers them (libappmodules.so), of which an app can hold only one. It ships no
+ * bundle: each SDK (hyperswitch-sdk-android, hyperswitch-sdk-android-payment-methods) ships its own.
+ * Released with hyperswitch-sdk-android, at its version.
+ */
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+
+ext.set("react.internal.libraryModeAppModule", "true")
+
+apply plugin: "com.facebook.react"
+
+group = "io.hyperswitch"
+version = sdkVersion
+
+react {
+    // Every variant counts as debuggable here, so that no bundle is built into this library.
+    debuggableVariants = ["debug", "release"]
+    autolinkLibrariesWithApp()
+}
+
+android {
+    namespace 'io.hyperswitch.reactnative'
+    compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion rootProject.ext.ndkVersion
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+        buildConfigField "String", "VERSION_NAME", "\"${sdkVersion}\""
+        consumerProguardFiles "consumer-rules.pro"
+    }
+
+    sourceSets {
+        // HostEnvironment for the native SDK. Hosts that compile src/main themselves (the React
+        // Native wrapper) bring their own copy instead of this directory.
+        main.kotlin.srcDir "src/sdkHost/kotlin"
+    }
+}
+
+// React Native's own native libraries come to the app once, from react-android and hermes-android.
+tasks.matching { it.name.startsWith("bundle") && it.name.endsWith("Aar") }.configureEach {
+    exclude "**/libc++_shared.so"
+    exclude "**/libfbjni.so"
+    exclude "**/libjsi.so"
+    exclude "**/libreactnative.so"
+    exclude "**/libhermes.so"
+    exclude "**/libhermestooling.so"
+}
+
+dependencies {
+    api("com.facebook.react:react-android")
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation 'io.github.react-native-community:jsc-android:2026004.+'
+    }
+    implementation project(':hyperswitch-sdk-android-logger')
+    implementation libs.androidx.annotation
+    implementation libs.kotlin.coroutines
+}
