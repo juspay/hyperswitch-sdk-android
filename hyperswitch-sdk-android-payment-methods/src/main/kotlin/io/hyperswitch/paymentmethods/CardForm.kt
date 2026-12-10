@@ -275,21 +275,28 @@ class CardForm internal constructor(
     }
 
     /** Ends the form and clears the card. Its fields go blank. Safe to call more than once. */
-    fun close() = onMain {
+    fun close() = onMain { end("The card form was closed.") }
+
+    /**
+     * Ends the form for good: its screen and fields stop, the fields take no room, and a tokenize
+     * still waiting is answered with [message]. [close] ends it this way, and so does an error
+     * after the form was ready, since the bundle has closed the form by then.
+     */
+    private fun end(message: String) {
         closed = true
         surface?.stop()
         surface = null
         fields.forEach { it.get()?.stop() }
         fields.clear()
         /* A ready form is over too: its screen is gone, so nothing sent to it would be answered. */
-        val closedPhase = Phase.Failed("The card form was closed.")
+        val ended = Phase.Failed(message)
         when (phase) {
-            Phase.Opening -> settle(closedPhase)
-            Phase.Ready -> phase = closedPhase
+            Phase.Opening -> settle(ended)
+            Phase.Ready -> phase = ended
             is Phase.Failed -> Unit
         }
         tokenizing?.let {
-            finish(it, TokenizeResult.Failure(TokenizeError.local("form_unavailable", "The card form was closed.")))
+            finish(it, TokenizeResult.Failure(TokenizeError.local("form_unavailable", message)))
         }
     }
 
@@ -388,7 +395,9 @@ class CardForm internal constructor(
 
             PaymentMethodsProtocol.FORM_ERROR -> {
                 val message = payload["message"] as? String ?: "The card form could not be shown."
-                settle(Phase.Failed(message))
+                /* After ready, the bundle has already closed the form (its error boundary did),
+                   so it ends here as close() ends it. Before, the form simply never opened. */
+                if (phase is Phase.Ready) end(message) else settle(Phase.Failed(message))
                 onError?.invoke(CardFormError(message))
             }
 
