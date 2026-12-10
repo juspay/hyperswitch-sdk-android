@@ -47,7 +47,11 @@ class CardForm internal constructor(
     var onReady: (() -> Unit)? = null
     var onChange: ((CardFormState) -> Unit)? = null
 
-    /** The form cannot work: the session was refused, or its vault cannot be shown here. */
+    /**
+     * The form cannot work: the session was refused, or its vault cannot be shown here. Also called
+     * when one of its fields could not be shown: that field shows nothing and takes no room, and the
+     * form keeps running.
+     */
     var onError: ((CardFormError) -> Unit)? = null
 
     /** The latest card-free snapshot, or null before the first field has reported. */
@@ -167,6 +171,11 @@ class CardForm internal constructor(
      * on from (a fragment whose view was recreated, a field removed for another), so when its
      * successor is shown it goes blank and leaves the form; no command goes to a field the shopper
      * no longer sees. A field not shown yet is not judged: an app may make all its fields first.
+     *
+     * A view that recycles its children counts too: a field in a RecyclerView item or a ViewPager
+     * page is detached when it scrolls far enough away, so a field of its type shown meanwhile
+     * replaces it, and it stays blank when it scrolls back. Keep a form's fields in one item or
+     * page, or make them again when their item is bound.
      */
     internal fun fieldShown(field: CardFieldView) =
         retire(field.elementType) { it !== field && it.wasShown && !it.isAttachedToWindow }
@@ -197,7 +206,10 @@ class CardForm internal constructor(
      * Makes fields declared in a layout (`<io.hyperswitch.paymentmethods.CardFieldView>`) part of
      * this form. Until then they show nothing. A field already in this form is left as it is; one
      * in another form is refused. A field of a type the form already shows makes [tokenize] return
-     * `incomplete_field_set`; one whose earlier field is off screen replaces it.
+     * `incomplete_field_set`; one whose earlier field is off screen replaces it. A field in a
+     * RecyclerView item or a ViewPager page is off screen once it has scrolled far enough away to be
+     * detached, and is replaced the same way: keep a form's fields in one item or page, or make them
+     * again when their item is bound.
      */
     fun bind(vararg fields: CardFieldView) = onMain {
         if (closed) return@onMain

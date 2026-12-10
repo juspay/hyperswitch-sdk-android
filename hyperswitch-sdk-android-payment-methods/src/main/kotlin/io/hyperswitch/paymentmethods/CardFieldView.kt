@@ -220,6 +220,10 @@ class CardFieldView : FrameLayout {
         surface.stop()
         surface.detach()
         removeAllViews()
+        /* A stopped field shows nothing, so it takes no room, in every measure pass. */
+        contentHeight = 0
+        measuredContentHeight = 0
+        requestLayout()
     }
 
     private fun onEvent(name: String, payload: Map<String, Any?>) {
@@ -252,6 +256,16 @@ class CardFieldView : FrameLayout {
                 if (pixels == contentHeight) return
                 contentHeight = pixels
                 getChildAt(0)?.requestLayout()
+            }
+
+            /* The bundle could not show this field: its root shows nothing, so the field takes no
+               room, and the form's onError says why. The form keeps running. */
+            PaymentMethodsProtocol.FIELD_ERROR -> {
+                contentHeight = 0
+                measuredContentHeight = 0
+                requestLayout()
+                val message = payload["message"] as? String ?: "The card field could not be shown."
+                form?.onError?.invoke(CardFormError(message))
             }
         }
     }
