@@ -12,8 +12,11 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
 import io.hyperswitch.react.ReactNativeBootstrap
 import io.hyperswitch.react.SdkHost
+import io.hyperswitch.paymentmethods.CardForm
 import io.hyperswitch.react.createSdkReactHost
 import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -26,11 +29,33 @@ internal class PaymentMethodsRuntime private constructor(application: Applicatio
 
     private val moduleRef = AtomicReference<WeakReference<PaymentMethodsModule>?>(null)
 
+    /** The forms open on this host, so that an error that stops it can end them. Weakly held. */
+    private val openForms: MutableSet<CardForm> = Collections.newSetFromMap(WeakHashMap())
+
     val reactHost: ReactHost = createReactHost(application)
 
     fun attach(module: PaymentMethodsModule) = moduleRef.set(WeakReference(module))
 
     fun detach() = moduleRef.set(null)
+
+    fun opened(form: CardForm) {
+        synchronized(openForms) { openForms.add(form) }
+    }
+
+    fun ended(form: CardForm) {
+        synchronized(openForms) { openForms.remove(form) }
+    }
+
+    /**
+     * A JavaScript error outside a render: a render error is caught by the bundle's own boundary,
+     * which reports PM_FORM_ERROR or PM_FIELD_ERROR instead. React Native would throw this one on to
+     * the app and end it, and stops the host's instance after it in any case. Every open form ends
+     * instead, as [CardForm.close] ends it, and its onError says why.
+     */
+    private fun onJsError() {
+        val forms = synchronized(openForms) { openForms.toList() }
+        forms.forEach { it.hostStopped(HOST_STOPPED) }
+    }
 
     /**
      * Reaches the bundle only once it has subscribed, which it does as it loads. A form
@@ -106,7 +131,12 @@ internal class PaymentMethodsRuntime private constructor(application: Applicatio
     /** Same construction as the payments host, over this SDK's entry file, bundle and package. */
     private fun createReactHost(application: Application): ReactHost {
         ReactNativeBootstrap.initialize(application)
-        return createSdkReactHost(application, SdkHost.PAYMENT_METHODS, PaymentMethodsPackage(this@PaymentMethodsRuntime))
+        return createSdkReactHost(
+            application,
+            SdkHost.PAYMENT_METHODS,
+            PaymentMethodsPackage(this@PaymentMethodsRuntime),
+            onJsError = { onJsError() },
+        )
     }
 
     private fun onMain(block: () -> Unit) {
@@ -114,6 +144,8 @@ internal class PaymentMethodsRuntime private constructor(application: Applicatio
     }
 
     companion object {
+        private const val HOST_STOPPED = "The card form stopped: the Payment Methods SDK hit an error."
+
         @Volatile
         private var instance: PaymentMethodsRuntime? = null
 

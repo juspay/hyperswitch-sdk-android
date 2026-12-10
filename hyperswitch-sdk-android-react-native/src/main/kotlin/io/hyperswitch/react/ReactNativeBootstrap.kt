@@ -29,14 +29,25 @@ object ReactNativeBootstrap {
                 isInitialized.set(true)
             }
         } catch (e: Exception) {
+            logFailure(e)
+        } catch (e: LinkageError) {
+            /* React Native's native code did not load: SoLoader's UnsatisfiedLinkError, a missing
+               class. Other errors (OutOfMemoryError) are left to the app. */
+            logFailure(e)
+        }
+    }
+
+    private fun logFailure(e: Throwable) {
+        try {
             HyperLogManager.addLog(
                 HSLog.LogBuilder()
-                    .value("Failed to initialize Hyperswitch SDK: ${e.message}")
+                    .value("Failed to initialize Hyperswitch SDK: ${e.javaClass.name}: ${e.message}")
                     .category(LogCategory.API)
                     .eventName(EventName.CRASH_EVENT)
                     .logType("error")
                     .build()
             )
+        } catch (_: Exception) {
         }
     }
 }

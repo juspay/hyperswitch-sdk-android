@@ -27,7 +27,7 @@ object Hyperswitch {
     ): HyperswitchInstance {
         // With the payment sheet in the app, boot its host now so the first initPaymentSession does
         // not wait for bundle evaluation. The other SDKs start their own hosts when first used.
-        PaymentsRuntime.entry?.warmUp(activity, config)
+        PaymentsRuntime.entryForWarmUp()?.warmUp(activity, config)
         return HyperswitchInstance(activity, config)
     }
 }

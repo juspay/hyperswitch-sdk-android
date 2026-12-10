@@ -1,6 +1,7 @@
 package io.hyperswitch.sdk
 
 import android.app.Activity
+import android.util.Log
 import androidx.annotation.RestrictTo
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
@@ -34,16 +35,45 @@ internal object PaymentsRuntime {
     /**
      * The payment sheet's entry point, or null when the app does not include it. A payment sheet
      * that is present but cannot start (its class fails to load, or it is of another version)
-     * throws here instead of being reported as missing.
+     * throws an IllegalStateException here instead of being reported as missing.
      */
     val entry: PaymentsRuntimeEntry? by lazy {
         val type = try {
             Class.forName(ENTRY_CLASS)
         } catch (_: ClassNotFoundException) {
             return@lazy null
+        } catch (e: LinkageError) {
+            throw unusable(e)
         }
-        type.getField("INSTANCE").get(null) as PaymentsRuntimeEntry
+        try {
+            type.getField("INSTANCE").get(null) as PaymentsRuntimeEntry
+        } catch (e: ReflectiveOperationException) {
+            throw unusable(e)
+        } catch (e: ClassCastException) {
+            throw unusable(e)
+        } catch (e: LinkageError) {
+            throw unusable(e)
+        }
     }
+
+    /**
+     * For Hyperswitch.init's warm-up, which must not fail init: a payment sheet that cannot start
+     * is logged and skipped here. A session asked for later still fails, through [require].
+     */
+    fun entryForWarmUp(): PaymentsRuntimeEntry? = try {
+        entry
+    } catch (e: IllegalStateException) {
+        Log.w(TAG, e.message, e.cause)
+        null
+    }
+
+    private fun unusable(cause: Throwable) = IllegalStateException(
+        "The payment sheet (io.hyperswitch:hyperswitch-sdk-android) is in the app but could not be " +
+            "loaded: its version may not match this SDK's.",
+        cause,
+    )
+
+    private const val TAG = "Hyperswitch"
 
     fun require(): PaymentsRuntimeEntry = entry ?: throw IllegalStateException(
         "Payment sessions and elements are in io.hyperswitch:hyperswitch-sdk-android; add it to the app's dependencies."

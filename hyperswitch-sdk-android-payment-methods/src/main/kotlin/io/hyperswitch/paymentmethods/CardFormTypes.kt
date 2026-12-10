@@ -126,7 +126,15 @@ data class CardFormState(
     }
 }
 
-data class CardFormError(val message: String)
+/**
+ * Why the form, or one of its fields, cannot work. [elementType] is null when the form itself
+ * failed: it cannot tokenize. When it names a field, only that field failed: it shows nothing and
+ * takes no room, and the form keeps running.
+ */
+data class CardFormError(
+    val message: String,
+    val elementType: CardElementType? = null,
+)
 
 data class TokenizedCard(
     val vaultType: String?,

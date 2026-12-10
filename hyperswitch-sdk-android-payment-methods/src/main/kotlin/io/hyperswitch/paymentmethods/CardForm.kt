@@ -49,8 +49,8 @@ class CardForm internal constructor(
 
     /**
      * The form cannot work: the session was refused, or its vault cannot be shown here. Also called
-     * when one of its fields could not be shown: that field shows nothing and takes no room, and the
-     * form keeps running.
+     * when one of its fields could not be shown, with that field as [CardFormError.elementType]: the
+     * field shows nothing and takes no room, and the form keeps running.
      */
     var onError: ((CardFormError) -> Unit)? = null
 
@@ -135,6 +135,7 @@ class CardForm internal constructor(
            release builds: the target would be collected and every form event dropped. The running surface
            holds it instead. */
         surface?.hold(events)
+        runtime.opened(this)
 
         closeWith(activity)
     }
@@ -278,12 +279,24 @@ class CardForm internal constructor(
     fun close() = onMain { end("The card form was closed.") }
 
     /**
+     * The host stopped under the form (PaymentMethodsRuntime.onJsError): it ends as [close] ends it,
+     * and [onError] says why, unless it had already failed and said so.
+     */
+    internal fun hostStopped(message: String) = onMain {
+        if (closed) return@onMain
+        val failedBefore = phase is Phase.Failed
+        end(message)
+        if (!failedBefore) onError?.invoke(CardFormError(message))
+    }
+
+    /**
      * Ends the form for good: its screen and fields stop, the fields take no room, and a tokenize
      * still waiting is answered with [message]. [close] ends it this way, and so does an error
      * after the form was ready, since the bundle has closed the form by then.
      */
     private fun end(message: String) {
         closed = true
+        runtime.ended(this)
         surface?.stop()
         surface = null
         fields.forEach { it.get()?.stop() }

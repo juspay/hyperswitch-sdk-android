@@ -265,7 +265,7 @@ class CardFieldView : FrameLayout {
                 measuredContentHeight = 0
                 requestLayout()
                 val message = payload["message"] as? String ?: "The card field could not be shown."
-                form?.onError?.invoke(CardFormError(message))
+                form?.onError?.invoke(CardFormError(message, elementType))
             }
         }
     }
