@@ -9,7 +9,7 @@ group = "io.hyperswitch"
 version = sdkVersion
 
 react {
-    debuggableVariants = ["debug", "release"]
+    debuggableVariants = ["debug", "debugOptimized", "release"]
     autolinkLibrariesWithApp()
 }
 

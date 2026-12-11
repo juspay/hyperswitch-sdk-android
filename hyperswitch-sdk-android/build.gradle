@@ -2,8 +2,6 @@ apply plugin: "com.android.library"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "kotlin-parcelize"
 
-evaluationDependsOn(':hyperswitch-sdk-android-react-native')
-
 group = "io.hyperswitch"
 version = sdkVersion
 

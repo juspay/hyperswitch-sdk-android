@@ -12,9 +12,9 @@ extensions.configure(com.facebook.react.ReactSettingsExtension) { ex -> ex.autol
 
 rootProject.name = 'io.hyperswitch'
 
-include ':app'
 include ':demo-app'
 include ':demo-app-lite'
+include ':hyperswitch-sdk-android'
 include ':hyperswitch-sdk-android-api'
 include ':hyperswitch-sdk-android-authentication'
 include ':hyperswitch-sdk-android-click-to-pay'

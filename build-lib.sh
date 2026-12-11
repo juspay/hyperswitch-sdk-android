@@ -1,368 +1,311 @@
 #!/bin/bash
+set -Eeo pipefail
 
-echo "Checking environment variables:"
-if [ -z "$SONATYPE_TOKEN" ]; then
-    echo "ERROR: SONATYPE_TOKEN is not set!"
+cd "$(dirname "$0")"
+ROOT_DIR="$PWD"
+MAVEN_DIR="$ROOT_DIR/maven"
+GROUP_PATH="io/hyperswitch"
+GROUP_DIR="$MAVEN_DIR/$GROUP_PATH"
+SETTINGS_FILE="$ROOT_DIR/settings.gradle"
+MAVEN_CENTRAL_BASE_URL="https://repo1.maven.org/maven2"
+SONATYPE_UPLOAD_URL="https://central.sonatype.com/api/v1/publisher/upload?publishingType=USER_MANAGED"
+BUNDLE_NAME="hyperswitch-sdk-bundle.zip"
+GRADLE_PLUGIN="hyperswitch-gradle-plugin"
+GRADLE_PLUGIN_MARKERS=(
+    "plugin/io.hyperswitch.plugin.gradle.plugin"
+    "settings/plugin/io.hyperswitch.settings.plugin.gradle.plugin"
+)
+SIZE_WARNING_PERCENT=20
+
+INTERACTIVE=true
+if [ -n "$SELECTED_LIBRARIES" ]; then
+    INTERACTIVE=false
 fi
+SKIP_UPLOAD="${SKIP_UPLOAD:-false}"
+WORK_DIR=""
 
-echo "Library generation process initiated."
-echo "Generating artifacts for React Native Gradle Plugin."
+log() {
+    echo
+    echo "==> $*"
+}
 
-cd ..
-cd node_modules/@react-native/gradle-plugin
+fail() {
+    echo "ERROR: $*" >&2
+    exit 1
+}
 
-./gradlew build
-./gradlew publish
+cleanup() {
+    if [ -f "$SETTINGS_FILE.bak" ]; then
+        mv -f "$SETTINGS_FILE.bak" "$SETTINGS_FILE"
+    fi
+    if [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ]; then
+        rm -rf "$WORK_DIR"
+    fi
+}
+trap cleanup EXIT
 
-# echo "Applying LibraryCreation Patch."
-# Navigate to the Android folder and apply the patch
-cd ../../../android
-# cd ../../../hyperswitch-sdk-android
-# git apply libraryCreation.patch
+check_prerequisites() {
+    local tool
+    for tool in gpg zip curl awk sort; do
+        command -v "$tool" >/dev/null 2>&1 || fail "'$tool' is not installed."
+    done
+    if [ "$SKIP_UPLOAD" != true ] && [ -z "$SONATYPE_TOKEN" ]; then
+        fail "SONATYPE_TOKEN is not set. Set SKIP_UPLOAD=true to build and sign without uploading."
+    fi
+    if [ "$INTERACTIVE" = false ] && [ -z "$GPG_PASSPHRASE" ]; then
+        fail "GPG_PASSPHRASE is not set."
+    fi
+    if [ "$INTERACTIVE" = true ] && [ ! -t 0 ]; then
+        fail "No terminal to choose libraries from. Set SELECTED_LIBRARIES (comma-separated, or 'all')."
+    fi
+}
 
-cd hyperswitch-gradle-plugin
-./gradlew build
-./gradlew publish
+exclude_demo_apps() {
+    cp "$SETTINGS_FILE" "$SETTINGS_FILE.bak"
+    sed -i.tmp "/include ':demo-app'/d; /include ':demo-app-lite'/d" "$SETTINGS_FILE"
+    rm -f "$SETTINGS_FILE.tmp"
+}
 
-cd ..
-echo "Generating artifacts for Hyperswitch Android SDK."
-# ./gradlew clean
-./gradlew assembleRelease
-./gradlew publish
+build_artifacts() {
+    log "Cleaning $MAVEN_DIR"
+    rm -rf "$MAVEN_DIR"
 
-cd maven/io/hyperswitch || exit 1
+    log "Building and publishing $GRADLE_PLUGIN"
+    (cd "$GRADLE_PLUGIN" && ./gradlew build publish)
 
-export GPG_TTY=$(tty)
-echo "RELOADAGENT" | gpg-connect-agent
+    log "Building and publishing the Hyperswitch Android libraries"
+    ./gradlew clean
+    ./gradlew assembleRelease
+    ./gradlew publish
 
-# Determine interactive vs CI mode
-IS_INTERACTIVE=true
-if [ ! -z "$SELECTED_LIBRARIES" ]; then
-  IS_INTERACTIVE=false
-fi
+    [ -d "$GROUP_DIR" ] || fail "Nothing was published to $GROUP_DIR."
+}
 
-# Function to sign files and create a bundle
-process_version_directory() {
-    local base_dir="$1"
-    local version_dir="$2"
-    cd "$version_dir" || return
-    
-    for file in *.{aar,pom,jar,module}; do
-        [ -e "$file" ] || continue
-        echo "Signing $file..."
-        if [ "$IS_INTERACTIVE" = true ]; then
-            gpg --armor --output "${file}.asc" --detach-sign "$file"
-        else    
-            gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --output "${file}.asc" --detach-sign "$file"
+version_dirs_of() {
+    local dir="$1" version_dir
+    for version_dir in "$dir"/*/; do
+        [ -d "$version_dir" ] && basename "$version_dir"
+    done
+    return 0
+}
+
+is_releasable() {
+    local library="$1" version
+    for version in $(version_dirs_of "$GROUP_DIR/$library"); do
+        if ls "$GROUP_DIR/$library/$version"/*.aar >/dev/null 2>&1; then
+            return 0
+        fi
+        if [ "$library" = "$GRADLE_PLUGIN" ] && ls "$GROUP_DIR/$library/$version"/*.jar >/dev/null 2>&1; then
+            return 0
         fi
     done
-    cd ..
+    return 1
 }
 
-# Added format_size function
-format_size() {
-    local size_bytes=$1
-    if (( size_bytes == 0 )); then
-        echo "0 B"
-        return
-    fi
-    if (( size_bytes < 1024 )); then
-        echo "${size_bytes} B"
-    elif (( size_bytes < 1024 * 1024 )); then
-        printf "%.2f KB" $(echo "scale=2; $size_bytes / 1024" | bc -l)
+discover_libraries() {
+    AVAILABLE_LIBRARIES=()
+    local dir library
+    for dir in "$GROUP_DIR"/*/; do
+        library="$(basename "$dir")"
+        if is_releasable "$library"; then
+            AVAILABLE_LIBRARIES+=("$library")
+        fi
+    done
+    [ ${#AVAILABLE_LIBRARIES[@]} -gt 0 ] || fail "No releasable libraries found in $GROUP_DIR."
+}
+
+is_available() {
+    local wanted="$1" library
+    for library in "${AVAILABLE_LIBRARIES[@]}"; do
+        [ "$library" = "$wanted" ] && return 0
+    done
+    return 1
+}
+
+choose_libraries() {
+    SELECTED=()
+    local requested=() library index selection
+
+    if [ "$INTERACTIVE" = false ]; then
+        if [ "$SELECTED_LIBRARIES" = "all" ]; then
+            SELECTED=("${AVAILABLE_LIBRARIES[@]}")
+            return
+        fi
+        IFS=',' read -ra requested <<< "$SELECTED_LIBRARIES"
     else
-        printf "%.2f MB" $(echo "scale=2; $size_bytes / (1024 * 1024)" | bc -l)
-    fi
-}
-
-MAVEN_CENTRAL_BASE_URL="https://repo1.maven.org/maven2"
-
-upload_to_sonatype() {
-    local zip_file="$1"
-    local sonatype_url="https://central.sonatype.com/api/v1/publisher/upload"
-    local authorization_token="Bearer $SONATYPE_TOKEN"
-    
-    echo "Uploading $zip_file to Sonatype Central..."
-    curl --request POST \
-        --verbose \
-        --header "Authorization: $authorization_token" \
-        --form bundle=@"$zip_file" \
-        $sonatype_url
-}
-
-# Get list of available libraries
-echo "Discovering available libraries..."
-available_libraries=()
-index=1
-echo "Available libraries:"
-
-for library_dir in */; do
-    if [ -d "$library_dir" ]; then
-        library_name=${library_dir%/}
-
-        # Check for .aar files (Android artifacts) in any version subdirectory, this is to remove the libraries that don't have any android artifacts
-        has_android_artifacts=false
-        for version_dir in "$library_dir"/*/; do
-            if [ -d "$version_dir" ] && ls "$version_dir"/*.aar >/dev/null 2>&1; then
-                has_android_artifacts=true
-                break
+        echo
+        echo "Available libraries:"
+        index=1
+        for library in "${AVAILABLE_LIBRARIES[@]}"; do
+            echo "  $index) $library"
+            index=$((index + 1))
+        done
+        read -r -p "Numbers to release (space-separated), or 'all': " selection
+        if [ "$selection" = "all" ]; then
+            SELECTED=("${AVAILABLE_LIBRARIES[@]}")
+            return
+        fi
+        for index in $selection; do
+            if [[ "$index" =~ ^[0-9]+$ ]] && [ "$index" -ge 1 ] && [ "$index" -le ${#AVAILABLE_LIBRARIES[@]} ]; then
+                requested+=("${AVAILABLE_LIBRARIES[$((index - 1))]}")
+            else
+                fail "Invalid selection: $index"
             fi
         done
-
-        if [ "$has_android_artifacts" = true ]; then
-            available_libraries+=("$library_name")
-            echo "$index) $library_name"
-            ((index++))
-        else
-            echo "Skipping directory (no .aar files found): $library_name"
-        fi
     fi
-done
 
+    for library in "${requested[@]}"; do
+        library="$(echo "$library" | tr -d '[:space:]')"
+        [ -n "$library" ] || continue
+        is_available "$library" || fail "'$library' was not built. Available: ${AVAILABLE_LIBRARIES[*]}"
+        SELECTED+=("$library")
+    done
+    [ ${#SELECTED[@]} -gt 0 ] || fail "No libraries selected."
+}
 
-# Get user selection
-selected_libraries=()
+library_paths() {
+    local library="$1" marker
+    echo "$GROUP_PATH/$library"
+    if [ "$library" = "$GRADLE_PLUGIN" ]; then
+        for marker in "${GRADLE_PLUGIN_MARKERS[@]}"; do
+            [ -d "$GROUP_DIR/$marker" ] || fail "Plugin marker $GROUP_PATH/$marker was not published."
+            echo "$GROUP_PATH/$marker"
+        done
+    fi
+}
 
-# FOR LOCAL TESTING: Hardcoding SELECTED_LIBRARIES
-# Make sure to comment this out or remove for CI/production use.
-# SELECTED_LIBRARIES="hyperswitch-sdk-android,hyperswitch-sdk-android-lite,hyperswitch-gradle-plugin,react-native-hyperswitch-netcetera-3ds,react-native-hyperswitch-scancard,react-native-inappbrowser-reborn,react-native-klarna-inapp-sdk,react-native-svg,sentry_react-native,react-native-hyperswitch-samsung-pay"
-# echo "INFO: LOCAL TESTING OVERRIDE - SELECTED_LIBRARIES forced to: $SELECTED_LIBRARIES"
+format_size() {
+    awk -v bytes="$1" 'BEGIN {
+        if (bytes < 1024) printf "%d B", bytes
+        else if (bytes < 1048576) printf "%.2f KB", bytes / 1024
+        else printf "%.2f MB", bytes / 1048576
+    }'
+}
 
-# Check if SELECTED_LIBRARIES environment variable is set (for CI or manual override)
-if [ "$IS_INTERACTIVE" = false ]; then
-    echo "Using libraries from SELECTED_LIBRARIES environment variable: $SELECTED_LIBRARIES"
-   if [[ "$SELECTED_LIBRARIES" == "all" ]]; then
-        echo "'all' keyword detected. Using all discovered available libraries."
-        selected_libraries=("${available_libraries[@]}") # Copy all available libraries
-        echo "Selected all ${#selected_libraries[@]} libraries: ${selected_libraries[*]}"  # Add this line
-   else
-       IFS=',' read -ra selected_libraries <<< "$SELECTED_LIBRARIES"
-   fi
-else
-   # Interactive mode
-   echo "Interactive Mode, Available libraries:"
-   index=1
-   for library in "${available_libraries[@]}"; do
-       echo "$index) $library"
-       ((index++))
-   done
+latest_central_version() {
+    local library="$1" new_version="$2" metadata latest
+    metadata="$(curl -fsSL --retry 3 --retry-delay 5 "$MAVEN_CENTRAL_BASE_URL/$GROUP_PATH/$library/maven-metadata.xml" 2>/dev/null || true)"
+    [ -n "$metadata" ] || return 0
+    latest="$(echo "$metadata" | sed -n 's#.*<release>\(.*\)</release>.*#\1#p' | head -n 1)"
+    if [ -z "$latest" ] || [ "$latest" = "$new_version" ]; then
+        latest="$(echo "$metadata" | sed -n 's#.*<version>\(.*\)</version>.*#\1#p' | grep -vx "$new_version" | sort -V | tail -n 1 || true)"
+    fi
+    echo "$latest"
+}
 
-   echo "Enter the numbers of the libraries you want to include (space-separated)"
-   echo "Example: 1 3 4"
-   read -r selections
+size_report() {
+    local library="$1" version new_aar new_size old_version old_aar old_size
+    version="$(version_dirs_of "$GROUP_DIR/$library" | sort -V | tail -n 1)"
+    new_aar="$GROUP_DIR/$library/$version/$library-$version.aar"
+    [ -f "$new_aar" ] || return 0
 
-   # Convert selections to array
-   read -ra selection_array <<< "$selections"
+    new_size=$(wc -c < "$new_aar" | tr -d ' ')
+    echo "  $library $version: $(format_size "$new_size")"
 
-   # Validate and process selections
-   for selection in "${selection_array[@]}"; do
-       if [[ "$selection" =~ ^[0-9]+$ ]] && ((selection > 0 && selection <= ${#available_libraries[@]})); then
-           selected_libraries+=("${available_libraries[$selection-1]}")
-            echo "Selected: ${available_libraries[$selection-1]}"
-       else
-           echo "Invalid selection: $selection"
-       fi
-   done
-fi
+    old_version="$(latest_central_version "$library" "$version")"
+    if [ -z "$old_version" ]; then
+        echo "  No earlier version on Maven Central to compare with."
+        return 0
+    fi
 
-# Validate selected libraries
-valid_libraries=()
-for library in "${selected_libraries[@]}"; do
-    if [[ " ${available_libraries[@]} " =~ " ${library} " ]]; then
-        valid_libraries+=("$library")
+    old_aar="$WORK_DIR/previous-$library-$old_version.aar"
+    if ! curl -fsSL --retry 3 --retry-delay 5 -o "$old_aar" "$MAVEN_CENTRAL_BASE_URL/$GROUP_PATH/$library/$old_version/$library-$old_version.aar"; then
+        echo "  Could not download $library $old_version from Maven Central to compare."
+        return 0
+    fi
+    old_size=$(wc -c < "$old_aar" | tr -d ' ')
+    rm -f "$old_aar"
+
+    awk -v old="$old_size" -v new="$new_size" -v previous="$old_version" -v limit="$SIZE_WARNING_PERCENT" 'BEGIN {
+        change = (new - old) / old * 100
+        printf "  Previous %s: %.2f KB, change: %+.2f KB (%+.1f%%)\n", previous, old / 1024, (new - old) / 1024, change
+        if (change >= limit) printf "  WARNING: the AAR grew by %.1f%%\n", change
+    }'
+}
+
+sign_file() {
+    local file="$1"
+    if [ "$INTERACTIVE" = true ]; then
+        gpg --yes --armor --output "$file.asc" --detach-sign "$file"
     else
-        echo "Warning: Library '$library' not found, skipping"
+        gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --output "$file.asc" --detach-sign "$file"
     fi
-done
+    [ -s "$file.asc" ] || fail "Signing $file produced no signature."
+}
 
-if [ ${#valid_libraries[@]} -eq 0 ]; then
-    echo "No valid libraries selected. Exiting."
-    exit 1
-fi
+sign_library() {
+    local library="$1" path file
+    for path in $(library_paths "$library"); do
+        while IFS= read -r file; do
+            sign_file "$file"
+        done < <(find "$MAVEN_DIR/$path" -type f \( -name '*.aar' -o -name '*.pom' -o -name '*.jar' -o -name '*.module' \))
+    done
+}
 
-echo "Processing selected libraries: ${selected_libraries[*]}"
+create_bundle() {
+    local library path
+    mkdir -p "$WORK_DIR/bundle"
+    for library in "${SELECTED[@]}"; do
+        for path in $(library_paths "$library"); do
+            mkdir -p "$WORK_DIR/bundle/$(dirname "$path")"
+            cp -R "$MAVEN_DIR/$path" "$WORK_DIR/bundle/$path"
+        done
+    done
+    (cd "$WORK_DIR/bundle" && zip -qr "$WORK_DIR/$BUNDLE_NAME" io)
+}
 
-for library in "${selected_libraries[@]}"; do
-    echo "Processing library: $library"
-    cd "$library" || { echo "Failed to cd into $library directory. Skipping."; continue; }
+upload_bundle() {
+    local response
+    if ! response="$(curl --fail-with-body -sS --request POST \
+        --header "Authorization: Bearer $SONATYPE_TOKEN" \
+        --form "bundle=@$WORK_DIR/$BUNDLE_NAME" \
+        "$SONATYPE_UPLOAD_URL")"; then
+        fail "Upload to Sonatype Central failed: $response"
+    fi
+    echo "Deployment ID: $response"
+    echo "Publish it from https://central.sonatype.com/publishing/deployments once validation passes."
+    if [ -n "$GITHUB_STEP_SUMMARY" ]; then
+        {
+            echo "### Sonatype Central deployment"
+            echo
+            echo "- Libraries: ${SELECTED[*]}"
+            echo "- Deployment ID: \`$response\`"
+            echo "- Publish it from https://central.sonatype.com/publishing/deployments once validation passes."
+        } >> "$GITHUB_STEP_SUMMARY"
+    fi
+}
 
+main() {
+    check_prerequisites
+    exclude_demo_apps
+    build_artifacts
 
-    echo
-    echo "############################################################"
-    echo "##########   AAR Size Comparison Report: $library 🤖   ##########"
-    echo "############################################################"
+    discover_libraries
+    choose_libraries
+    log "Releasing: ${SELECTED[*]}"
 
-    temp_version_dirs=()
-    for dir_name_with_slash in */; do
-        if [ -d "$dir_name_with_slash" ]; then
-            dirname_no_slash=${dir_name_with_slash%/}
-            if echo "$dirname_no_slash" | grep -qE '^[0-9]+(\.[0-9]+)*$'; then
-                temp_version_dirs+=("$dirname_no_slash")
-            fi
-        fi
+    WORK_DIR="$(mktemp -d)"
+    export GPG_TTY
+    GPG_TTY="$(tty 2>/dev/null || true)"
+    gpg-connect-agent reloadagent /bye >/dev/null 2>&1 || true
+
+    local library
+    for library in "${SELECTED[@]}"; do
+        log "$library"
+        size_report "$library"
+        sign_library "$library"
     done
 
-    if [ ${#temp_version_dirs[@]} -gt 0 ]; then
-        current_build_version_dirs=($(printf "%s\\n" "${temp_version_dirs[@]}" | sort -V))
-    else
-        current_build_version_dirs=()
+    create_bundle
+    if [ "$SKIP_UPLOAD" = true ]; then
+        cp "$WORK_DIR/$BUNDLE_NAME" "$ROOT_DIR/$BUNDLE_NAME"
+        log "SKIP_UPLOAD=true: bundle saved to $ROOT_DIR/$BUNDLE_NAME, nothing uploaded."
+        return
     fi
 
-    if [ ${#current_build_version_dirs[@]} -eq 0 ]; then
-        echo "No new version directory found locally for $library. Cannot determine new version."
-    else
-        # Get the last element for new_version, compatible with older Bash
-        if [ ${#current_build_version_dirs[@]} -gt 0 ]; then
-            last_index=$((${#current_build_version_dirs[@]} - 1))
-            new_version="${current_build_version_dirs[$last_index]}"
-        else
-            new_version="" # Should not happen if outer if is true, but defensive
-        fi
+    log "Uploading $BUNDLE_NAME to Sonatype Central"
+    upload_bundle
+    log "Done."
+}
 
-        new_aar_file_name="${library}-${new_version}.aar"
-        new_aar_path="${new_version}/${new_aar_file_name}" # Relative to $library dir in maven/io/hyperswitch
-
-        if [ ! -f "$new_aar_path" ]; then
-            echo "- New AAR File: $new_aar_path (Not Found locally after build)"
-        else
-            new_aar_size_bytes=$(wc -c < "$new_aar_path" | awk '{print $1}')
-            new_aar_size_formatted=$(format_size $new_aar_size_bytes)
-            echo "- New Version (current build): $new_version"
-
-            old_aar_size_bytes=0
-            old_aar_size_formatted="N/A"
-            old_version_found_and_fetched=false
-            old_version=""
-
-
-            metadata_url="${MAVEN_CENTRAL_BASE_URL}/io/hyperswitch/${library}/maven-metadata.xml"
-            echo "  Fetching metadata from: $metadata_url"
-
-            metadata_content=$(curl -sSL --retry 3 --retry-delay 5 "$metadata_url")
-            
-            if [ -z "$metadata_content" ]; then
-                echo "  Failed to fetch maven-metadata.xml for $library. Cannot determine old version."
-            else
-                # Try to extract from <latest> tag using a more robust sed pattern
-                old_version=$(echo "$metadata_content" | sed -n 's#.*<latest>\(.*\)<\/latest>.*#\1#p')
-                
-                if [ -z "$old_version" ]; then
-                    echo "  Could not find <latest> tag in metadata using sed -n 's#.*<latest>\\(.*\\)<\\/latest>.*#\\1#p'. Trying to find highest version from <versions>."
-                    all_versions=$(echo "$metadata_content" | grep '<version>' | sed -e 's#.*<version>##' -e 's#<\\/version>.*##' | sort -V | uniq)
-                    if [ -n "$all_versions" ]; then
-                        temp_old_version=$(echo "$all_versions" | grep -v "^${new_version}$" | tail -n 1)
-                        if [ -n "$temp_old_version" ]; then
-                            old_version=$temp_old_version
-                        else 
-                            # if new_version was the only one or the highest, try the one below that.
-                            old_version=$(echo "$all_versions" | head -n -1 | tail -n 1)
-                        fi
-                    fi
-                fi
-
-                if [ -z "$old_version" ]; then
-                    echo "  Could not determine old version from maven-metadata.xml for $library."
-                fi
-            fi
-
-            if [ -n "$old_version" ] && [ "$old_version" != "$new_version" ]; then
-                echo "- Old Version (from Maven Central): $old_version"
-                old_aar_file_name_remote="${library}-${old_version}.aar"
-                download_url="${MAVEN_CENTRAL_BASE_URL}/io/hyperswitch/${library}/${old_version}/${old_aar_file_name_remote}"
-                temp_download_dir="/tmp/old_aar_download_${library}_${old_version}"
-                mkdir -p "$temp_download_dir"
-                downloaded_aar_path="${temp_download_dir}/${old_aar_file_name_remote}"
-
-                echo "  Downloading from: $download_url"
-                curl -fSL --retry 3 --retry-delay 5 -o "$downloaded_aar_path" "$download_url"
-                
-                if [ -f "$downloaded_aar_path" ] && [ $(wc -c < "$downloaded_aar_path" | awk '{print $1}') -gt 0 ]; then
-                    echo "  Successfully downloaded old AAR to $downloaded_aar_path"
-                    old_aar_size_bytes=$(wc -c < "$downloaded_aar_path" | awk '{print $1}')
-                    old_aar_size_formatted=$(format_size $old_aar_size_bytes)
-                    old_version_found_and_fetched=true
-                else
-                    echo "  Failed to download old AAR for $library version $old_version from $download_url."
-                    if [ -f "$downloaded_aar_path" ]; then rm "$downloaded_aar_path"; fi # Clean up partial download
-                fi
-                rm -rf "$temp_download_dir"
-            elif [ "$old_version" == "$new_version" ]; then
-                 echo "(Skipping comparison as old version from metadata is same as new version)"
-            else
-                 echo "(Could not determine or fetch old version for comparison)"
-            fi
-            
-            if $old_version_found_and_fetched; then
-                echo "- Old AAR Size: $old_aar_size_formatted"
-                echo "- New AAR Size: $new_aar_size_formatted"
-                echo "----------------------------------------------"
-                size_diff_kb=$(echo "scale=2; ($new_aar_size_bytes - $old_aar_size_bytes) / 1024" | bc -l)
-                echo "- Size Difference: ${size_diff_kb} KB"
-                echo "----------------------------------------------"
-               
-
-                # Check for significant size increase (20% or more)
-                if [ "$old_aar_size_bytes" -gt 0 ]; then # Avoid division by zero
-                    percentage_increase=$(echo "scale=2; (($new_aar_size_bytes - $old_aar_size_bytes) * 100) / $old_aar_size_bytes" | bc -l)
-                    is_significant_increase=$(echo "$percentage_increase >= 20" | bc -l)
-                    if [ "$is_significant_increase" -eq 1 ]; then
-                        echo
-                        echo -e "\033[1;31m!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\033[0m"
-                        echo -e "\033[1;31m!!                    SIZE INCREASE WARNING                   !!\033[0m"
-                        echo -e "\033[1;31m!!          AAR size increased by ${percentage_increase}%              !!\033[0m"
-                        echo -e "\033[1;31m!!          (Old: $old_aar_size_formatted, New: $new_aar_size_formatted)             !!\033[0m"
-                        echo -e "\033[1;31m!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\033[0m"
-                        echo
-                    fi
-                elif [ "$new_aar_size_bytes" -gt 0 ]; then 
-                    echo
-                    echo -e "\033[1;31m!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\033[0m"
-                    echo -e "\033[1;31m!!                    SIZE INCREASE WARNING                   !!\033[0m"
-                    echo -e "\033[1;31m!!          AAR size increased from 0 B to $new_aar_size_formatted         !!\033[0m"
-                    echo -e "\033[1;31m!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\033[0m"
-                    echo
-                fi
-            else
-                echo "- New AAR Size: $new_aar_size_formatted" 
-            fi
-        fi
-    fi
-    echo "############################################################"
-    echo
-
-    echo "Initiating signing process for versions in $library..."
-    for version_dir_name in */; do 
-        if [ -d "$version_dir_name" ]; then
-            # process_version_directory expects the version string (directory name without /)
-            process_version_directory "$library" "${version_dir_name%/}"
-        fi
-    done
-    
-    cd ..
-done
-
-
-
-# Create temporary directory for selected libraries
-temp_dir=$(mktemp -d)
-mkdir -p "$temp_dir/io/hyperswitch"
-
-# Copy only selected libraries
-for library in "${selected_libraries[@]}"; do
-    echo "Copying library: $library"
-    cp -r "$library" "$temp_dir/io/hyperswitch/"
-done
-
-# Create the ZIP bundle
-cd "$temp_dir"
-zip_name="hyperswitch-sdk-bundle.zip"
-echo "Creating ZIP bundle for $zip_name..."
-zip -r "$zip_name" io/hyperswitch
-
-
-upload_to_sonatype "hyperswitch-sdk-bundle.zip"
-# cp "$zip_name" ../../
-cd ../../
-rm -rf "$temp_dir"
-
-echo "Processing completed."
+main "$@"
