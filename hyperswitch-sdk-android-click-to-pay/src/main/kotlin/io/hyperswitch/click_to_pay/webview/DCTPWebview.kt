@@ -113,7 +113,7 @@ class DCTPWebview(
         ensureReady()
         val requestId = UUID.randomUUID().toString()
         val jsCode =
-            "(async function(){try{const authenticationSession=window.hyperInstance.initAuthenticationSession({clientSecret:${js(clientSecret)},profileId:${js(profileId)},authenticationId:${js(authenticationId)},merchantId:${js(merchantId)}});window.ClickToPaySession=await authenticationSession.initClickToPayDCTPSession({token:$token});const data=window.ClickToPaySession.error?window.ClickToPaySession:{success:true};window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:data}));}catch(error){window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:{error:{type:'InitClickToPayDCTPSessionError',message:error.message}}}))}})();"
+            "(async function(){try{const authenticationSession=window.hyperInstance.initAuthenticationSession({clientSecret:${js(clientSecret)},profileId:${js(profileId)},authenticationId:${js(authenticationId)},merchantId:${js(merchantId)}});window.ClickToPaySession=await authenticationSession.initClickToPayDCTPSession({token:${jsJson(token)}});const data=window.ClickToPaySession.error?window.ClickToPaySession:{success:true};window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:data}));}catch(error){window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:{error:{type:'InitClickToPayDCTPSessionError',message:error.message}}}))}})();"
         val responseJson = evaluateJavascriptOnMainThread(requestId, jsCode)
 
         withContext(Dispatchers.Default) {
