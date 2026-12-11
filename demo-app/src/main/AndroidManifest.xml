@@ -6,7 +6,7 @@
         android:allowBackup="true"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="Demo App"
+        android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
@@ -23,19 +23,30 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".PaymentMethodsActivity"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
-
-        <activity android:name=".WidgetActivity"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar"
-            >
-    </activity>
-
-        <activity android:name=".PaymentMethodsManagementActivity"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar"
-            android:windowSoftInputMode="adjustResize"
-            >
-    </activity>
+        <activity
+            android:name=".flows.payments.PaymentSheetActivity"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".flows.payments.PaymentWidgetActivity"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".flows.payments.HeadlessActivity"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".flows.paymentmethods.CardFormActivity"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".flows.pmm.PmmSheetActivity"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".flows.pmm.PmmWidgetActivity"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>

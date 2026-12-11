@@ -82,6 +82,8 @@ dependencies {
     implementation libs.fuel
     implementation libs.kotlin.coroutines
     implementation libs.androidx.preference
+    implementation libs.androidx.activity
+    implementation libs.material
     implementation 'org.slf4j:slf4j-nop:2.0.17'
     implementation project(':hyperswitch-sdk-android-airborne')
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_s">8dp</dimen>
+    <dimen name="space_m">12dp</dimen>
+    <dimen name="space_l">16dp</dimen>
+    <dimen name="space_xl">24dp</dimen>
+    <dimen name="space_xxl">32dp</dimen>
+    <dimen name="row_min_height">72dp</dimen>
+    <dimen name="leading_icon_container">40dp</dimen>
+    <dimen name="result_icon_container">72dp</dimen>
+    <dimen name="row_divider_inset">72dp</dimen>
+</resources>

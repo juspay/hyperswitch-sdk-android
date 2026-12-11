@@ -1,20 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Brand -->
-    <color name="hs_blue">#0E7AFE</color>
-    <color name="hs_blue_disabled">#A0B0C0</color>
-    <color name="hs_blue_outline">#0070F3</color>
-    <color name="hs_blue_outline_disabled">#B0C0D0</color>
-    <color name="hs_blue_outline_pressed">#E8F0FB</color>
-
-    <!-- Surface -->
-    <color name="surface_page">#F6F8FA</color>
-    <color name="surface_card">#FFFFFF</color>
-    <color name="divider">#E2E8F0</color>
-
-    <!-- Text -->
-    <color name="text_primary">#1A1A1A</color>
-    <color name="text_secondary">#555555</color>
-    <color name="text_caption">#888888</color>
-    <color name="text_on_brand">#FFFFFF</color>
+    <color name="hs_primary">#006DF9</color>
+    <color name="hs_on_primary">#FFFFFF</color>
+    <color name="hs_primary_container">#D9E2FF</color>
+    <color name="hs_on_primary_container">#001945</color>
+    <color name="hs_secondary">#565E71</color>
+    <color name="hs_on_secondary">#FFFFFF</color>
+    <color name="hs_secondary_container">#DAE2F9</color>
+    <color name="hs_on_secondary_container">#131C2B</color>
+    <color name="hs_tertiary">#715573</color>
+    <color name="hs_on_tertiary">#FFFFFF</color>
+    <color name="hs_tertiary_container">#FBD7FC</color>
+    <color name="hs_on_tertiary_container">#29132D</color>
+    <color name="hs_error">#BA1A1A</color>
+    <color name="hs_on_error">#FFFFFF</color>
+    <color name="hs_error_container">#FFDAD6</color>
+    <color name="hs_on_error_container">#410002</color>
+    <color name="hs_success">#1B6D35</color>
+    <color name="hs_on_success">#FFFFFF</color>
+    <color name="hs_success_container">#A4F4AF</color>
+    <color name="hs_on_success_container">#00210A</color>
+    <color name="hs_surface">#F9F9FF</color>
+    <color name="hs_on_surface">#1A1B20</color>
+    <color name="hs_on_surface_variant">#44464F</color>
+    <color name="hs_surface_dim">#D9D9E0</color>
+    <color name="hs_surface_bright">#F9F9FF</color>
+    <color name="hs_surface_container_lowest">#FFFFFF</color>
+    <color name="hs_surface_container_low">#F3F3FA</color>
+    <color name="hs_surface_container">#EDEDF4</color>
+    <color name="hs_surface_container_high">#E7E8EE</color>
+    <color name="hs_surface_container_highest">#E2E2E9</color>
+    <color name="hs_surface_variant">#E1E2EC</color>
+    <color name="hs_outline">#757780</color>
+    <color name="hs_outline_variant">#C5C6D0</color>
+    <color name="hs_inverse_surface">#2F3036</color>
+    <color name="hs_inverse_on_surface">#F0F0F7</color>
+    <color name="hs_inverse_primary">#B0C6FF</color>
 </resources>

@@ -1,45 +1,179 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:fontFamily">@font/montserrat</item>
+    <style name="Base.AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/hs_primary</item>
+        <item name="colorOnPrimary">@color/hs_on_primary</item>
+        <item name="colorPrimaryContainer">@color/hs_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/hs_on_primary_container</item>
+        <item name="colorSecondary">@color/hs_secondary</item>
+        <item name="colorOnSecondary">@color/hs_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/hs_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/hs_on_secondary_container</item>
+        <item name="colorTertiary">@color/hs_tertiary</item>
+        <item name="colorOnTertiary">@color/hs_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/hs_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/hs_on_tertiary_container</item>
+        <item name="colorError">@color/hs_error</item>
+        <item name="colorOnError">@color/hs_on_error</item>
+        <item name="colorErrorContainer">@color/hs_error_container</item>
+        <item name="colorOnErrorContainer">@color/hs_on_error_container</item>
+        <item name="colorSurface">@color/hs_surface</item>
+        <item name="colorOnSurface">@color/hs_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/hs_on_surface_variant</item>
+        <item name="colorSurfaceDim">@color/hs_surface_dim</item>
+        <item name="colorSurfaceBright">@color/hs_surface_bright</item>
+        <item name="colorSurfaceContainerLowest">@color/hs_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/hs_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/hs_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/hs_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/hs_surface_container_highest</item>
+        <item name="colorSurfaceVariant">@color/hs_surface_variant</item>
+        <item name="colorOutline">@color/hs_outline</item>
+        <item name="colorOutlineVariant">@color/hs_outline_variant</item>
+        <item name="colorSurfaceInverse">@color/hs_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/hs_inverse_on_surface</item>
+        <item name="colorPrimaryInverse">@color/hs_inverse_primary</item>
+        <item name="android:colorBackground">@color/hs_surface</item>
+        <item name="textAppearanceDisplayLarge">@style/TextAppearance.Demo.DisplayLarge</item>
+        <item name="textAppearanceDisplayMedium">@style/TextAppearance.Demo.DisplayMedium</item>
+        <item name="textAppearanceDisplaySmall">@style/TextAppearance.Demo.DisplaySmall</item>
+        <item name="textAppearanceHeadlineLarge">@style/TextAppearance.Demo.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/TextAppearance.Demo.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Demo.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.Demo.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.Demo.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.Demo.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.Demo.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.Demo.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.Demo.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.Demo.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.Demo.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.Demo.LabelSmall</item>
+        <item name="materialCardViewStyle">@style/Widget.Demo.Card</item>
+        <item name="toolbarStyle">@style/Widget.Demo.Toolbar</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Demo.BottomSheetDialog</item>
     </style>
 
-    <!-- Shared text styles -->
-    <style name="HsSectionLabel">
+    <style name="AppTheme" parent="Base.AppTheme" />
+
+    <style name="Widget.Demo.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Demo.Card</item>
+    </style>
+
+    <style name="Widget.Demo.Card.Summary">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerHigh</item>
+    </style>
+
+    <style name="ShapeAppearance.Demo.Card" parent="ShapeAppearance.Material3.Corner.Large" />
+
+    <style name="Widget.Demo.Toolbar" parent="Widget.Material3.Toolbar">
+        <item name="titleTextAppearance">?attr/textAppearanceTitleLarge</item>
+    </style>
+
+    <style name="ThemeOverlay.Demo.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.Demo.BottomSheet</item>
+    </style>
+
+    <style name="Widget.Demo.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="backgroundTint">?attr/colorSurfaceContainerLow</item>
+    </style>
+
+    <style name="Widget.Demo.SectionHeader" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginLeft">20dp</item>
-        <item name="android:layout_marginRight">20dp</item>
-        <item name="android:layout_marginTop">24dp</item>
-        <item name="android:layout_marginBottom">8dp</item>
-        <item name="android:textSize">11sp</item>
-        <item name="android:letterSpacing">0.12</item>
-        <item name="android:textColor">@color/text_caption</item>
-        <item name="android:textAllCaps">true</item>
+        <item name="android:paddingStart">@dimen/space_l</item>
+        <item name="android:paddingEnd">@dimen/space_l</item>
+        <item name="android:paddingTop">@dimen/space_xl</item>
+        <item name="android:paddingBottom">@dimen/space_s</item>
+        <item name="android:textAppearance">?attr/textAppearanceTitleSmall</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:accessibilityHeading">true</item>
     </style>
 
-    <!-- Shared button styles -->
-    <style name="HsButtonPrimary">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">52dp</item>
-        <item name="android:layout_marginLeft">20dp</item>
-        <item name="android:layout_marginRight">20dp</item>
-        <item name="android:background">@drawable/rounded_button</item>
-        <item name="android:textColor">@color/text_on_brand</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:textAllCaps">false</item>
+    <style name="TextAppearance.Demo.Amount" parent="TextAppearance.Demo.DisplaySmall">
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
-    <style name="HsButtonOutline">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">52dp</item>
-        <item name="android:layout_marginLeft">20dp</item>
-        <item name="android:layout_marginRight">20dp</item>
-        <item name="android:background">@drawable/rounded_button_outline</item>
-        <item name="android:textColor">@color/hs_blue_outline</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:textAllCaps">false</item>
+    <style name="TextAppearance.Demo.Mono" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">monospace</item>
+        <item name="fontFamily">monospace</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <style name="TextAppearance.Demo.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">@font/montserrat</item>
+        <item name="fontFamily">@font/montserrat</item>
+    </style>
+
+    <style name="TextAppearance.Demo.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/montserrat</item>
+        <item name="fontFamily">@font/montserrat</item>
+    </style>
+
+    <style name="TextAppearance.Demo.BodySmall" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">@font/montserrat</item>
+        <item name="fontFamily">@font/montserrat</item>
+    </style>
+
+    <style name="TextAppearance.Demo.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:fontFamily">@font/montserrat_semibold</item>
+        <item name="fontFamily">@font/montserrat_semibold</item>
+    </style>
+
+    <style name="TextAppearance.Demo.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/montserrat_medium</item>
+        <item name="fontFamily">@font/montserrat_medium</item>
+    </style>
+
+    <style name="TextAppearance.Demo.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:fontFamily">@font/montserrat_medium</item>
+        <item name="fontFamily">@font/montserrat_medium</item>
     </style>
 </resources>
