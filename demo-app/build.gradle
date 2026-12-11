@@ -79,6 +79,8 @@ android {
 
 dependencies {
     implementation project(':app')
+    implementation project(':hyperswitch-sdk-android-payment-methods')
+    implementation project(':hyperswitch-sdk-android-payment-method-management')
     implementation libs.fuel
     implementation libs.kotlin.coroutines
     implementation libs.androidx.preference

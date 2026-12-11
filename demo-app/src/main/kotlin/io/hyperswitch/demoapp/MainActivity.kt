@@ -28,8 +28,8 @@ import io.hyperswitch.demoapp.flows.paymentmethods.CardFormActivity
 import io.hyperswitch.demoapp.flows.payments.HeadlessActivity
 import io.hyperswitch.demoapp.flows.payments.PaymentSheetActivity
 import io.hyperswitch.demoapp.flows.payments.PaymentWidgetActivity
-import io.hyperswitch.demoapp.flows.pmm.PmmSheetActivity
-import io.hyperswitch.demoapp.flows.pmm.PmmWidgetActivity
+import io.hyperswitch.demoapp.flows.paymentmethodmanagement.PmmSheetActivity
+import io.hyperswitch.demoapp.flows.paymentmethodmanagement.PmmWidgetActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
