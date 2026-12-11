@@ -6,7 +6,7 @@ ext.set("react.internal.libraryModeAppModule", "true")
 apply plugin: "com.facebook.react"
 
 group = "io.hyperswitch"
-version = sdkVersion
+version = reactNativeCoreVersion
 
 react {
     debuggableVariants = ["debug", "debugOptimized", "release"]
@@ -22,7 +22,7 @@ android {
 
     defaultConfig {
         minSdkVersion rootProject.ext.minSdkVersion
-        buildConfigField "String", "VERSION_NAME", "\"${sdkVersion}\""
+        buildConfigField "String", "VERSION_NAME", "\"${paymentsVersion}\""
         consumerProguardFiles "consumer-rules.pro"
     }
     sourceSets {
