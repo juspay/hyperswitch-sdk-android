@@ -16,6 +16,7 @@ import io.hyperswitch.paymentsheet.PaymentSheet
 import io.hyperswitch.pmm.react.PMMProtocol
 import io.hyperswitch.pmm.react.PaymentMethodManagementRuntime
 import io.hyperswitch.reactnative.BuildConfig
+import io.hyperswitch.sdk.HyperswitchInstance
 
 /** [sdkAuthorization] comes from your server's payment method session. */
 data class PaymentMethodManagementConfiguration(val sdkAuthorization: String)
@@ -150,17 +151,8 @@ internal object PaymentMethodManagementResultBus {
     }
 }
 
-object Hyperswitch {
-
-    fun init(activity: Activity, configuration: HyperswitchConfiguration): HyperswitchInstance =
-        HyperswitchInstance(activity, configuration)
-}
-
-class HyperswitchInstance internal constructor(
-    private val activity: Activity,
-    private val configuration: HyperswitchBaseConfiguration,
-) {
-
-    fun initPaymentMethodManagement(configuration: PaymentMethodManagementConfiguration): PaymentMethodManagement =
-        PaymentMethodManagement(activity, this.configuration, configuration)
-}
+/** An instance made without a configuration has no key; the surfaces then say so themselves. */
+fun HyperswitchInstance.initPaymentMethodManagement(
+    configuration: PaymentMethodManagementConfiguration,
+): PaymentMethodManagement =
+    PaymentMethodManagement(activity, hsConfig ?: HyperswitchConfiguration(), configuration)

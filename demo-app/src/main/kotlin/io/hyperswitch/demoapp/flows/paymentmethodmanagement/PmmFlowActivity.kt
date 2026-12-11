@@ -4,9 +4,10 @@ import io.hyperswitch.demoapp.R
 import io.hyperswitch.demoapp.core.FlowActivity
 import io.hyperswitch.demoapp.core.ResultSheet
 import io.hyperswitch.paymentsheet.PaymentResult
-import io.hyperswitch.pmm.Hyperswitch
 import io.hyperswitch.pmm.PaymentMethodManagement
 import io.hyperswitch.pmm.PaymentMethodManagementConfiguration
+import io.hyperswitch.pmm.initPaymentMethodManagement
+import io.hyperswitch.sdk.Hyperswitch
 
 abstract class PmmFlowActivity : FlowActivity() {
 

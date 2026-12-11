@@ -18,5 +18,8 @@ android {
 dependencies {
     implementation project(':hyperswitch-sdk-android-react-native')
     api project(':hyperswitch-sdk-android-api')
+    implementation libs.androidx.annotation
     implementation libs.kotlin.coroutines
+    // Plain JVM tests of what the SDK sends to its bundle.
+    testImplementation(rootProject.ext.testLibs.junit)
 }

@@ -1,11 +1,10 @@
 package io.hyperswitch.sdk
 
 import android.app.Activity
+import androidx.annotation.RestrictTo
 import io.hyperswitch.PaymentEventSubscriptionBuilder
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
-import io.hyperswitch.paymentsession.DefaultPaymentSessionLauncher
-import io.hyperswitch.paymentsession.GooglePayReadiness
 import io.hyperswitch.paymentsession.PaymentSessionHandler
 import io.hyperswitch.paymentsession.PaymentSessionLauncher
 import io.hyperswitch.paymentsession.SavedPaymentMethodsConfiguration
@@ -28,8 +27,12 @@ class PaymentSession internal constructor(
 ) {
     private var sessionConfig = sessionConfig
 
+    /** The payment sheet's own side of this session, when its launcher is the payment sheet's. */
+    private val runtime: PaymentSessionRuntime?
+        get() = paymentSessionLauncher as? PaymentSessionRuntime
+
     constructor(activity: Activity, config: HyperswitchBaseConfiguration?, sessionConfig: PaymentSessionConfiguration) : this(
-        DefaultPaymentSessionLauncher(activity, config),
+        PaymentsRuntime.require().sessionLauncher(activity, config),
         publishableKey = config?.publishableKey,
         sessionConfig = sessionConfig
     )
@@ -73,23 +76,25 @@ class PaymentSession internal constructor(
     /** Resolves once the session's runtime is ready to present. */
     @JvmSynthetic
     internal suspend fun awaitReady() {
-        (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.awaitReady()
+        runtime?.awaitReady()
     }
 
     /** The session's identity in JS: the root tag of its prefetch surface on the shared host. */
-    internal val sessionTag: Int?
-        get() = (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.sessionTag
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val sessionTag: Int?
+        get() = runtime?.sessionTag
 
     /** True while an updateIntent is in flight; a confirm now would pay the intent being replaced. */
-    internal val isUpdatingIntent: Boolean
-        get() = (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.isUpdatingIntent ?: false
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val isUpdatingIntent: Boolean
+        get() = runtime?.isUpdatingIntent ?: false
 
     /**
      * Stops this session's surfaces on the shared React host. Runs automatically when the
      * hosting activity is destroyed; call it earlier to release a session you are done with.
      */
     fun close() {
-        (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.close()
+        runtime?.close()
     }
 
     /** Replaces the session's intent via the session's prefetch surface. */
@@ -97,7 +102,7 @@ class PaymentSession internal constructor(
         authorizationProvider: (onAuthorization: (String) -> Unit) -> Unit,
         onResult: (Result<String>) -> Unit
     ) {
-        val launcher = paymentSessionLauncher as? DefaultPaymentSessionLauncher
+        val launcher = runtime
         if (launcher == null) {
             authorizationProvider { auth ->
                 updateSdkAuthorization(auth)
@@ -120,12 +125,13 @@ class PaymentSession internal constructor(
     }
 
     /** Pass-through both ways: a raw configuration map in, and the bundle's raw result JSON out. */
-    internal fun presentPaymentSheetRaw(
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun presentPaymentSheetRaw(
         configurationMap: Map<String, Any?>,
         subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null,
         resultCallback: (String) -> Unit
     ) {
-        val launcher = paymentSessionLauncher as? DefaultPaymentSessionLauncher
+        val launcher = runtime
         if (launcher == null) {
             paymentSessionLauncher.presentPaymentSheet(configurationMap, subscribe) { resultCallback(it.toExitJson()) }
             return
@@ -161,7 +167,7 @@ class PaymentSession internal constructor(
      * @param callback Invoked once, on the main thread.
      */
     fun canMakePayment(callback: (Boolean) -> Unit) {
-        (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.canMakePayment(callback) ?: callback(false)
+        runtime?.canMakePayment(callback) ?: callback(false)
     }
 
     @JvmSynthetic
@@ -177,7 +183,7 @@ class PaymentSession internal constructor(
      * @param callback Invoked once, on the main thread, when that data has loaded.
      */
     fun isGooglePaySupported(callback: (Boolean) -> Unit) {
-        (paymentSessionLauncher as? DefaultPaymentSessionLauncher)?.isGooglePaySupported(callback) ?: callback(false)
+        runtime?.isGooglePaySupported(callback) ?: callback(false)
     }
 
     @JvmSynthetic
@@ -192,7 +198,7 @@ class PaymentSession internal constructor(
      * The payment itself uses the list in the session's Google Pay data.
      */
     val googlePayAllowedPaymentMethods: String
-        get() = GooglePayReadiness.ALLOWED_PAYMENT_METHODS
+        get() = runtime?.googlePayAllowedPaymentMethods ?: "[]"
 
     /**
      * Pays for this session's payment with Google Pay. A launch on a device that cannot pay with
@@ -202,7 +208,7 @@ class PaymentSession internal constructor(
      * @param resultCallback Invoked once, on the main thread.
      */
     fun launchGooglePay(resultCallback: (PaymentResult) -> Unit) {
-        val launcher = paymentSessionLauncher as? DefaultPaymentSessionLauncher
+        val launcher = runtime
         if (launcher == null) {
             resultCallback(
                 PaymentResult.Failed(Throwable("Google Pay is not supported by this session").apply { initCause(Throwable("NOT_SUPPORTED")) })
@@ -213,8 +219,9 @@ class PaymentSession internal constructor(
     }
 
     /** Pass-through [launchGooglePay]: the bundle's raw result JSON out. */
-    internal fun launchGooglePayRaw(resultCallback: (String) -> Unit) {
-        val launcher = paymentSessionLauncher as? DefaultPaymentSessionLauncher
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun launchGooglePayRaw(resultCallback: (String) -> Unit) {
+        val launcher = runtime
         if (launcher == null) {
             launchGooglePay { resultCallback(it.toExitJson()) }
             return

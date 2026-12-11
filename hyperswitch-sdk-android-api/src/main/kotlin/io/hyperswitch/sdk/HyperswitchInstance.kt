@@ -1,6 +1,7 @@
 package io.hyperswitch.sdk
 
 import android.app.Activity
+import androidx.annotation.RestrictTo
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import kotlinx.coroutines.CoroutineScope
@@ -14,8 +15,12 @@ import kotlinx.coroutines.withContext
  * host; the instance itself holds no runtime state beyond the configuration.
  */
 class HyperswitchInstance internal constructor(
-    internal val activity: Activity,
-    internal val hsConfig: HyperswitchBaseConfiguration?,
+    /** For the SDK's own libraries. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val activity: Activity,
+    /** For the SDK's own libraries. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val hsConfig: HyperswitchBaseConfiguration?,
 ) {
 
     /** Resolves once the session's prefetch surface is running under these credentials. */

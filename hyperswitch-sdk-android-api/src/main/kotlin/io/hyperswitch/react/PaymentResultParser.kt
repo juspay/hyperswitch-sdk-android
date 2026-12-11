@@ -22,3 +22,14 @@ fun parsePaymentResult(json: String): PaymentResult {
         else -> PaymentResult.Completed(status.ifEmpty { "default" })
     }
 }
+
+/** [this] as the bundle's exit JSON would carry it. */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+fun PaymentResult.toExitJson(): String = when (this) {
+    is PaymentResult.Completed -> JSONObject().put("status", data)
+    is PaymentResult.Canceled -> JSONObject().put("status", "cancelled")
+    is PaymentResult.Failed -> JSONObject()
+        .put("status", "failed")
+        .put("code", throwable.cause?.message ?: "")
+        .put("message", throwable.message ?: "")
+}.toString()

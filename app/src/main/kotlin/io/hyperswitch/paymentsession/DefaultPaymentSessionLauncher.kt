@@ -13,6 +13,7 @@ import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
 import io.hyperswitch.react.toExitJson
+import io.hyperswitch.sdk.PaymentSessionRuntime
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -20,7 +21,7 @@ class DefaultPaymentSessionLauncher(
     activity: Activity,
     hsConfig: HyperswitchBaseConfiguration?,
     private var paymentSessionReactLauncher: SDKInterface = PaymentSessionReactLauncher(activity, hsConfig)
-) : BasePaymentSessionLauncher(activity, hsConfig) {
+) : BasePaymentSessionLauncher(activity, hsConfig), PaymentSessionRuntime {
 
     private var activityWatcher: Application.ActivityLifecycleCallbacks? = null
 
@@ -39,11 +40,14 @@ class DefaultPaymentSessionLauncher(
     }
 
     /** The session's identity in JS: the root tag of its prefetch surface. */
-    internal val sessionTag: Int?
+    override val sessionTag: Int?
         get() = paymentSessionReactLauncher.sessionTag
 
-    internal val isUpdatingIntent: Boolean
+    override val isUpdatingIntent: Boolean
         get() = (paymentSessionReactLauncher as? PaymentSessionReactLauncher)?.isUpdatingIntent ?: false
+
+    override val googlePayAllowedPaymentMethods: String
+        get() = GooglePayReadiness.ALLOWED_PAYMENT_METHODS
 
     override fun initPaymentSession(sessionConfig: PaymentSessionConfiguration) {
         super.initPaymentSession(sessionConfig)
@@ -51,10 +55,10 @@ class DefaultPaymentSessionLauncher(
         paymentSessionReactLauncher.prefetch()
     }
 
-    suspend fun awaitReady() = paymentSessionReactLauncher.awaitReady()
+    override suspend fun awaitReady() = paymentSessionReactLauncher.awaitReady()
 
     /** Session-level updateIntent; commits the base [sessionConfig] on success. */
-    fun updateIntent(
+    override fun updateIntent(
         authorizationProvider: (onAuthorization: (String) -> Unit) -> Unit,
         onResult: (Result<String>) -> Unit
     ) {
@@ -65,7 +69,7 @@ class DefaultPaymentSessionLauncher(
     }
 
     /** Stops the session's surfaces. Also runs when the hosting Activity is destroyed. */
-    fun close() {
+    override fun close() {
         activityWatcher?.let { activity.application?.unregisterActivityLifecycleCallbacks(it) }
         activityWatcher = null
         paymentSessionReactLauncher.close()
@@ -126,7 +130,7 @@ class DefaultPaymentSessionLauncher(
     }
 
     /** Pass-through both ways: a raw configuration map in, and the bundle's raw result JSON out. */
-    internal fun presentPaymentSheetRaw(
+    override fun presentPaymentSheetRaw(
         configurationMap: Map<String, Any?>,
         subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)?,
         resultCallback: (String) -> Unit
@@ -162,20 +166,20 @@ class DefaultPaymentSessionLauncher(
     private val reactLauncher: PaymentSessionReactLauncher?
         get() = paymentSessionReactLauncher as? PaymentSessionReactLauncher
 
-    fun canMakePayment(callback: (Boolean) -> Unit) {
+    override fun canMakePayment(callback: (Boolean) -> Unit) {
         reactLauncher?.canMakePayment(callback) ?: callback(false)
     }
 
-    fun isGooglePaySupported(callback: (Boolean) -> Unit) {
+    override fun isGooglePaySupported(callback: (Boolean) -> Unit) {
         reactLauncher?.isGooglePaySupported(callback) ?: callback(false)
     }
 
-    fun launchGooglePay(resultHandler: (PaymentResult) -> Unit) {
+    override fun launchGooglePay(resultHandler: (PaymentResult) -> Unit) {
         reactLauncher?.launchGooglePay(resultHandler) ?: resultHandler(PaymentResult.Failed(notSupported("Google Pay")))
     }
 
     /** Pass-through [launchGooglePay]: the bundle's raw result JSON out. */
-    internal fun launchGooglePayRaw(resultHandler: (String) -> Unit) {
+    override fun launchGooglePayRaw(resultHandler: (String) -> Unit) {
         reactLauncher?.launchGooglePayRaw(resultHandler)
             ?: resultHandler(PaymentResult.Failed(notSupported("Google Pay")).toExitJson())
     }

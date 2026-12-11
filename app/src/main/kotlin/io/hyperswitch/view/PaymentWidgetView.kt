@@ -37,14 +37,6 @@ sealed interface PaymentWidgetConfig {
     data class ReactNative(val configuration: ReadableMap) : PaymentWidgetConfig
 }
 
-/**
- * Functional interface for listening to payment results.
- * Unified interface used by both native and React Native callers.
- */
-fun interface PaymentResultListener {
-    fun onPaymentResult(result: PaymentResult)
-}
-
 fun interface ConfirmPaymentClickListener {
     fun onConfirmPaymentCallback(data: String, onConfirmPaymentCallback: (Boolean) -> Unit)
 }

@@ -10,11 +10,11 @@ import io.hyperswitch.react.SurfaceOwners
 import io.hyperswitch.react.codegen.NativeHyperPaymentMethodsSpec
 
 /**
- * The contract with the Payment Methods bundle. Mirrors `hosted/protocol.ts` in
- * hyperswitch-client-core; the two are told apart from a mismatch by [VERSION].
+ * The contract with the Payment Methods bundle (`hosted/protocol.ts`). A form or a field is named
+ * by its root tag, and a request is a change to its props that names a new `attempt`.
  */
 internal object PaymentMethodsProtocol {
-    const val VERSION = 1
+    const val VERSION = 2
 
     const val FORM_COMPONENT = "HyperPaymentMethodsForm"
     const val FIELD_COMPONENT = "HyperPaymentMethodsField"
@@ -32,29 +32,17 @@ internal object PaymentMethodsProtocol {
     const val FORM_READY = "PM_FORM_READY"
     const val FORM_CHANGE = "PM_FORM_CHANGE"
     const val FORM_ERROR = "PM_FORM_ERROR"
-    const val COMMAND_RESULT = "PM_COMMAND_RESULT"
+    const val TOKENIZE_RESULT = "PM_TOKENIZE_RESULT"
 }
 
-/** The native owner of a Payment Methods root: what the bundle says about that root lands here. */
+/** Receives what the bundle says about a Payment Methods root. */
 internal fun interface PaymentMethodsEventTarget {
     fun onPaymentMethodsEvent(name: String, payload: Map<String, Any?>)
 }
 
 internal class PaymentMethodsModule(
     private val rct: ReactApplicationContext,
-    private val runtime: PaymentMethodsRuntime,
 ) : NativeHyperPaymentMethodsSpec(rct) {
-
-    init {
-        runtime.attach(this)
-    }
-
-    override fun invalidate() {
-        super.invalidate()
-        runtime.detach()
-    }
-
-    fun sendCommand(command: ReadableMap) = emitOnCommand(command)
 
     override fun emitFieldEvent(rootTag: Double, eventName: String, payload: ReadableMap) =
         deliver(rootTag, eventName, payload)
@@ -62,10 +50,7 @@ internal class PaymentMethodsModule(
     override fun emitFormEvent(rootTag: Double, eventName: String, payload: ReadableMap) =
         deliver(rootTag, eventName, payload)
 
-    /**
-     * A root tag names its root view and the view carries its owner, so an event finds its
-     * form or field without anything here keeping track of them.
-     */
+    /** Finds the event's form or field through its root view's owner. */
     private fun deliver(rootTag: Double, eventName: String, payload: ReadableMap) {
         val map = payload.toHashMap()
         SurfaceOwners.resolve(rct, rootTag.toInt()) { owner ->
@@ -74,13 +59,11 @@ internal class PaymentMethodsModule(
     }
 }
 
-/** Binds the Payment Methods module to the runtime that owns its host. */
-internal class PaymentMethodsPackage(
-    private val runtime: PaymentMethodsRuntime,
-) : BaseReactPackage() {
+/** The Payment Methods host's package. */
+internal class PaymentMethodsPackage : BaseReactPackage() {
 
     override fun getModule(name: String, reactContext: ReactApplicationContext): NativeModule? =
-        if (name == NativeHyperPaymentMethodsSpec.NAME) PaymentMethodsModule(reactContext, runtime) else null
+        if (name == NativeHyperPaymentMethodsSpec.NAME) PaymentMethodsModule(reactContext) else null
 
     override fun getReactModuleInfoProvider(): ReactModuleInfoProvider = ReactModuleInfoProvider {
         mapOf(

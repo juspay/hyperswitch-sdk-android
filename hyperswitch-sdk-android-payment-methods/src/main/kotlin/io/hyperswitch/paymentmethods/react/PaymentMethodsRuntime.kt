@@ -8,43 +8,19 @@ import android.os.Looper
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.facebook.react.ReactHost
-import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
 import io.hyperswitch.react.ReactNativeBootstrap
 import io.hyperswitch.react.SdkHost
 import io.hyperswitch.react.createSdkReactHost
-import java.lang.ref.WeakReference
-import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The Payment Methods SDK's React host. A separate realm from the payments host: its own
- * bundle, its own native module, and none of the payments modules. Every form and every
- * field is one React root on it, told apart by root tag.
+ * The Payment Methods SDK's React host, with its own bundle and native module. Every form and
+ * every field is one React root on it.
  */
 internal class PaymentMethodsRuntime private constructor(application: Application) :
     DefaultLifecycleObserver {
 
-    private val moduleRef = AtomicReference<WeakReference<PaymentMethodsModule>?>(null)
-
     val reactHost: ReactHost = createReactHost(application)
-
-    fun attach(module: PaymentMethodsModule) = moduleRef.set(WeakReference(module))
-
-    fun detach() = moduleRef.set(null)
-
-    /**
-     * Reaches the bundle only once it has subscribed, which it does as it loads. A form
-     * therefore holds its commands until its own root has been heard from.
-     */
-    fun send(command: WritableMap): Boolean {
-        val module = moduleRef.get()?.get() ?: return false
-        return try {
-            module.sendCommand(command)
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
 
     /** Boots the host, and with it the bundle, ahead of the first form. Idempotent. */
     fun warmUp() {
@@ -55,8 +31,8 @@ internal class PaymentMethodsRuntime private constructor(application: Applicatio
     }
 
     /**
-     * React Native runs JS timers, and so every `fetch`, only while the host is resumed. The
-     * host follows [activity] the way the payments host does; see HyperReactRuntime.follow.
+     * React Native runs JS timers, and so every `fetch`, only while the host is resumed, so the
+     * host follows [activity].
      */
     fun follow(activity: Activity) {
         onMain {
@@ -103,10 +79,9 @@ internal class PaymentMethodsRuntime private constructor(application: Applicatio
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
     }
 
-    /** Same construction as the payments host, over this SDK's entry file, bundle and package. */
     private fun createReactHost(application: Application): ReactHost {
         ReactNativeBootstrap.initialize(application)
-        return createSdkReactHost(application, SdkHost.PAYMENT_METHODS, PaymentMethodsPackage(this@PaymentMethodsRuntime))
+        return createSdkReactHost(application, SdkHost.PAYMENT_METHODS, PaymentMethodsPackage())
     }
 
     private fun onMain(block: () -> Unit) {

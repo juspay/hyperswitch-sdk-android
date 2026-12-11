@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- A card field declared in a layout. The order of each enum's values is the order of its Kotlin enum. -->
     <declare-styleable name="CardFieldView">
         <attr name="elementType" format="enum">
             <enum name="cardNumber" value="0" />
@@ -9,6 +10,7 @@
         </attr>
         <attr name="placeholder" format="string" />
         <attr name="label" format="string" />
+        <!-- Not "labelBehavior": Material Components declares an attribute of that name. -->
         <attr name="fieldLabelBehavior" format="enum">
             <enum name="above" value="0" />
             <enum name="floating" value="1" />
@@ -20,6 +22,13 @@
             <enum name="inline" value="2" />
         </attr>
         <attr name="unstyled" format="boolean" />
+        <!-- "default" or "hidden". Text, not an enum: an enum value cannot be named "default". -->
         <attr name="cvcIcon" format="string" />
+        <attr name="cardBrandIcon" format="enum">
+            <enum name="standard" value="0" />
+            <enum name="hidden" value="1" />
+            <enum name="animated" value="2" />
+            <enum name="hideGeneric" value="3" />
+        </attr>
     </declare-styleable>
 </resources>

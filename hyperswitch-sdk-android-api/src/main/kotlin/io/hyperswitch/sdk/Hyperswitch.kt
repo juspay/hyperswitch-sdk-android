@@ -4,8 +4,11 @@ import android.app.Activity
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.HyperswitchConfiguration
 import io.hyperswitch.model.HyperswitchPlatformConfiguration
-import io.hyperswitch.react.ReactNativeController
 
+/**
+ * The entry point of every Hyperswitch SDK. Each SDK adds its own sessions to the
+ * [HyperswitchInstance] this returns.
+ */
 object Hyperswitch {
 
     fun init(
@@ -26,9 +29,8 @@ object Hyperswitch {
         activity: Activity,
         config: HyperswitchBaseConfiguration?,
     ): HyperswitchInstance {
-        // Boot the shared host now so the first initPaymentSession does not wait for bundle evaluation.
-        ReactNativeController.initialize(activity.application)
-        ReactNativeController.warmUp()
+        // Boots the payment sheet's host, when the app includes it, ahead of the first session.
+        PaymentsRuntime.entry?.warmUp(activity)
         return HyperswitchInstance(activity, config)
     }
 }

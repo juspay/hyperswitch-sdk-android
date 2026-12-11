@@ -1,7 +1,5 @@
 package io.hyperswitch.paymentmethods
 
-import android.os.Bundle
-
 enum class CardElementType(internal val wire: String) {
     CARD_NUMBER("cardNumber"),
     CARD_EXPIRY("cardExpiry"),
@@ -13,10 +11,7 @@ enum class CardElementType(internal val wire: String) {
     }
 }
 
-/**
- * What is known about the card without knowing the card. The number and the security code
- * are never part of any value this SDK hands out.
- */
+/** What is known about the card without knowing the card: never the number or the security code. */
 data class CardDetails(
     val bin: String?,
     val extendedBin: String?,
@@ -24,6 +19,13 @@ data class CardDetails(
     val brand: String?,
     val expiryMonth: String?,
     val expiryYear: String?,
+    /** The expiry as the field shows it, such as `12 / 30`. */
+    val formattedExpiry: String? = null,
+    val isCardNumberComplete: Boolean = false,
+    val isCvcComplete: Boolean = false,
+    val isExpiryComplete: Boolean = false,
+    val isCardNumberValid: Boolean = false,
+    val isExpiryValid: Boolean = false,
 ) {
     internal companion object {
         fun from(payload: Map<*, *>) = CardDetails(
@@ -33,7 +35,45 @@ data class CardDetails(
             brand = payload["brand"] as? String,
             expiryMonth = payload["expiryMonth"] as? String,
             expiryYear = payload["expiryYear"] as? String,
+            formattedExpiry = payload["formattedExpiry"] as? String,
+            isCardNumberComplete = payload["isCardNumberComplete"] as? Boolean ?: false,
+            isCvcComplete = payload["isCvcComplete"] as? Boolean ?: false,
+            isExpiryComplete = payload["isExpiryComplete"] as? Boolean ?: false,
+            isCardNumberValid = payload["isCardNumberValid"] as? Boolean ?: false,
+            isExpiryValid = payload["isExpiryValid"] as? Boolean ?: false,
         )
+    }
+}
+
+/**
+ * A saved card whose security code is collected again. Pass it to the CVC field
+ * ([CardFieldOptions.savedCard]), which must then be the form's only field.
+ */
+class SavedCard(
+    /** The saved card's `payment_method_token`. */
+    val paymentMethodToken: String,
+    /** The card network, such as `Visa`, so the field can check the code's length. */
+    val cardNetwork: String? = null,
+) {
+    internal fun toWire(): WireMap = wireOf(
+        "paymentMethodToken" to paymentMethodToken,
+        "paymentMethodData" to cardNetwork?.let { mapOf("card" to mapOf("cardNetwork" to it)) },
+    )
+
+    override fun equals(other: Any?) =
+        other is SavedCard && other.paymentMethodToken == paymentMethodToken && other.cardNetwork == cardNetwork
+
+    override fun hashCode() = 31 * paymentMethodToken.hashCode() + (cardNetwork?.hashCode() ?: 0)
+
+    /** The token is left out, so that logging this value is safe. */
+    override fun toString() = "SavedCard(paymentMethodToken=***, cardNetwork=$cardNetwork)"
+
+    internal companion object {
+        fun from(payload: Map<*, *>): SavedCard? {
+            val token = payload["paymentMethodToken"] as? String ?: return null
+            val card = (payload["paymentMethodData"] as? Map<*, *>)?.get("card") as? Map<*, *>
+            return SavedCard(token, card?.get("cardNetwork") as? String)
+        }
     }
 }
 
@@ -83,15 +123,31 @@ data class CardFormState(
     }
 }
 
-data class CardFormError(val message: String)
+/**
+ * Why the form, or one of its fields, cannot work. [elementType] is null when the form itself
+ * failed; when it names a field, only that field failed and the form keeps running.
+ */
+data class CardFormError(
+    val message: String,
+    val elementType: CardElementType? = null,
+)
 
 data class TokenizedCard(
     val vaultType: String?,
     /** The vault's tokens by name. The Hyperswitch vault returns `payment_method_token`. */
     val tokens: Map<String, String>,
-    val card: CardDetails?,
+    /** The vault's own response, as it returned it. */
+    val raw: Any? = null,
+    /** For a CVC field given a [SavedCard]: that card, whose code was collected. */
+    val savedCard: SavedCard? = null,
+    val card: CardDetails? = null,
 ) {
     val paymentMethodToken: String? get() = tokens["payment_method_token"]
+
+    /** The tokens and the vault's response stay out of logs. */
+    override fun toString() =
+        "TokenizedCard(vaultType=$vaultType, tokens=${tokens.keys.map { "$it=***" }}, raw=${if (raw == null) "null" else "***"}, " +
+            "savedCard=$savedCard, card=$card)"
 }
 
 data class TokenizeError(val kind: Kind, val code: String, val message: String) {
@@ -118,14 +174,8 @@ sealed interface TokenizeResult {
 
 private const val TOKENIZE_FALLBACK = "The card could not be tokenized."
 
-/** From the bundle's answer to a tokenize command (`CommandResultPayload`). */
-internal fun tokenizeResultOf(payload: Map<*, *>): TokenizeResult {
-    val result = payload["result"] as? Map<*, *>
-    if (payload["ok"] != true || result == null) {
-        return TokenizeResult.Failure(
-            TokenizeError(TokenizeError.Kind.API, "tokenization_failed", payload["message"] as? String ?: TOKENIZE_FALLBACK)
-        )
-    }
+/** Reads the bundle's answer to a tokenize. */
+internal fun tokenizeResultOf(result: Map<*, *>): TokenizeResult {
     if (result["status"] != "success") {
         val error = result["error"] as? Map<*, *> ?: emptyMap<String, Any?>()
         return TokenizeResult.Failure(
@@ -136,37 +186,54 @@ internal fun tokenizeResultOf(payload: Map<*, *>): TokenizeResult {
             )
         )
     }
-    val tokens = ((result["data"] as? Map<*, *>)?.get("tokens") as? Map<*, *>).orEmpty()
+    val data = result["data"] as? Map<*, *>
+    val tokens = (data?.get("tokens") as? Map<*, *>).orEmpty()
         .mapNotNull { (name, value) -> (name as? String)?.let { it to (value as? String ?: value.toString()) } }
         .toMap()
     return TokenizeResult.Success(
         TokenizedCard(
             vaultType = result["vaultType"] as? String,
             tokens = tokens,
+            raw = data?.get("raw"),
+            savedCard = (data?.get("savedCard") as? Map<*, *>)?.let(SavedCard::from),
             card = (result["card"] as? Map<*, *>)?.let(CardDetails::from),
         )
     )
 }
 
+/** A field's options. An option left null takes the default. */
 data class CardFieldOptions(
     val placeholder: String? = null,
     val label: String? = null,
     val labelBehavior: LabelBehavior? = null,
     val errorDisplay: ErrorDisplay? = null,
+    /** Opt out of the default styling. */
     val unstyled: Boolean? = null,
     /** Read by the CVC field only. */
     val cvcIcon: CvcIcon? = null,
+    /** Read by the card number field only. */
+    val cardBrandIcon: CardBrandIcon? = null,
+    /** CVC field only: collect the code again for this saved card. See [SavedCard]. */
+    val savedCard: SavedCard? = null,
+    /** The field's own styles, above every appearance. */
+    val styles: FieldStyles? = null,
 ) {
     enum class LabelBehavior(internal val wire: String) { ABOVE("above"), FLOATING("floating"), NEVER("never") }
     enum class ErrorDisplay(internal val wire: String) { NONE("none"), COLOR_ONLY("colorOnly"), INLINE("inline") }
     enum class CvcIcon(internal val wire: String) { STANDARD("default"), HIDDEN("hidden") }
-
-    internal fun toBundle() = Bundle().apply {
-        placeholder?.let { putString("placeholder", it) }
-        label?.let { putString("label", it) }
-        labelBehavior?.let { putString("labelBehavior", it.wire) }
-        errorDisplay?.let { putString("errorDisplay", it.wire) }
-        unstyled?.let { putBoolean("unstyled", it) }
-        cvcIcon?.let { putString("cvcIcon", it.wire) }
+    enum class CardBrandIcon(internal val wire: String) {
+        STANDARD("standard"), HIDDEN("hidden"), ANIMATED("animated"), HIDE_GENERIC("hideGeneric")
     }
+
+    /** The options as the field's props carry them. */
+    internal fun toWire(fontFamily: (Int) -> String): WireMap = wireOf(
+        "placeholder" to placeholder,
+        "label" to label,
+        "labelBehavior" to labelBehavior?.wire,
+        "errorDisplay" to errorDisplay?.wire,
+        "unstyled" to unstyled,
+        "cvcIcon" to cvcIcon?.wire,
+        "options" to wireOf("cardBrandIcon" to cardBrandIcon?.wire, "savedCard" to savedCard?.toWire()),
+        "styles" to styles?.toWire(fontFamily),
+    )
 }
