@@ -18,6 +18,7 @@ android {
     defaultConfig {
         minSdkVersion rootProject.ext.minSdkVersion
         buildConfigField "String", "VERSION_NAME", "\"${sdkVersion}\""
+        consumerProguardFiles "consumer-rules.pro"
     }
     buildTypes {
         release {

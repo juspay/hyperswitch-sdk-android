@@ -2,27 +2,23 @@ package io.hyperswitch.paymentmethods
 
 import android.app.Activity
 import android.app.Application
-import android.content.Context
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import androidx.annotation.ColorInt
+import androidx.annotation.FontRes
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.UiThreadUtil
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.paymentmethods.react.PaymentMethodsEventTarget
 import io.hyperswitch.paymentmethods.react.PaymentMethodsProtocol
 import io.hyperswitch.paymentmethods.react.PaymentMethodsRuntime
 import io.hyperswitch.paymentsession.HeadlessSurface
-import java.lang.ref.WeakReference
-import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
- * One card form. It hands out its fields as views to place anywhere; they are one form
- * because this object made them, with nothing to link or register. The card lives until
- * [close], which the Activity's destruction calls for you. Use from the main thread.
+ * One card form. Its fields are [CardFieldView]s that [bind] makes part of it. The card lives
+ * until [close], which the Activity's destruction calls for you. Use from the main thread.
  */
 class CardForm internal constructor(
     private val activity: Activity,
@@ -31,13 +27,102 @@ class CardForm internal constructor(
     configuration: Configuration,
 ) {
 
-    data class Configuration(val locale: String? = null)
+    data class Configuration(
+        /** Describes the appearance of the fields. A value set here overrides the session's. */
+        val appearance: Appearance? = null,
+        /** Opt every field out of the default styling. A field's own option wins. */
+        val unstyled: Boolean? = null,
+        /** How long a [tokenize] made before the form is ready waits for it. Default 10 seconds. */
+        val readyTimeoutMs: Long? = null,
+    )
+
+    /**
+     * Describes the appearance of the fields of a card form. Precedence, lowest first: the
+     * session's appearance, the [Configuration]'s, [fields] for the field's type, then the
+     * field's own [CardFieldOptions.styles].
+     */
+    data class Appearance(
+        /** Describes the colors used while the system is in light mode. */
+        val colorsLight: Colors? = null,
+        /** Describes the colors used while the system is in dark mode. */
+        val colorsDark: Colors? = null,
+        /** Describes the appearance of shapes. */
+        val shapes: Shapes? = null,
+        /** Describes the typography used for text. */
+        val typography: Typography? = null,
+        /** The label behaviour of every field. */
+        val labels: CardFieldOptions.LabelBehavior? = null,
+        /** The style of every field's outer view. */
+        val container: ContainerStyle? = null,
+        /** The style of every field's text. */
+        val input: InputStyle? = null,
+        /** The styles of one type of field. They override [container] and [input]. */
+        val fields: Map<CardElementType, FieldStyles> = emptyMap(),
+    ) {
+        internal fun toWire(fontFamily: (Int) -> String): WireMap = wireOf(
+            "colors" to wireOf("light" to colorsLight?.toWire(), "dark" to colorsDark?.toWire()),
+            "shapes" to shapes?.toWire(),
+            "font" to typography?.toWire(fontFamily),
+            "labels" to labels?.wire,
+            "container" to container?.toWire(),
+            "input" to input?.toWire(fontFamily),
+            "fields" to wireOf(*fields.map { (type, styles) -> type.wire to styles.toWire(fontFamily) }.toTypedArray()),
+        )
+    }
+
+    /** Describes the colors of the fields. */
+    data class Colors(
+        /** A primary color used throughout the fields. */
+        @ColorInt val primary: Int? = null,
+        /** The color used for the background of the fields. */
+        @ColorInt val component: Int? = null,
+        /** The color used for the borders of the fields. */
+        @ColorInt val componentBorder: Int? = null,
+        /** The color of the text typed into the fields. */
+        @ColorInt val onComponent: Int? = null,
+        /** The color used for placeholder text. */
+        @ColorInt val placeholderText: Int? = null,
+        /** A color used to indicate errors. */
+        @ColorInt val error: Int? = null,
+    ) {
+        internal fun toWire(): WireMap = wireOf(
+            "primary" to primary?.let(::cssColor),
+            "componentBackground" to component?.let(::cssColor),
+            "componentBorder" to componentBorder?.let(::cssColor),
+            "componentText" to onComponent?.let(::cssColor),
+            "placeholderText" to placeholderText?.let(::cssColor),
+            "error" to error?.let(::cssColor),
+        )
+    }
+
+    /** Describes the shape of the fields. */
+    data class Shapes(
+        /** The corner radius of the fields. */
+        val cornerRadiusDp: Float? = null,
+        /** The height of the fields (in dp). */
+        val inputHeight: Float? = null,
+    ) {
+        internal fun toWire(): WireMap = wireOf("borderRadius" to cornerRadiusDp, "inputHeight" to inputHeight)
+    }
+
+    /** Describes the typography used for text in the fields. */
+    data class Typography(
+        /** The font used in text. This should be a resource ID value. */
+        @FontRes val fontResId: Int? = null,
+    ) {
+        internal fun toWire(fontFamily: (Int) -> String): WireMap = wireOf("family" to fontResId?.let(fontFamily))
+    }
+
+    enum class Status { INITIALIZING, READY, TOKENIZING, ERROR }
 
     /** The fields can take input and [tokenize] can run. */
     var onReady: (() -> Unit)? = null
     var onChange: ((CardFormState) -> Unit)? = null
 
-    /** The form cannot work: the session was refused, or its vault cannot be shown here. */
+    /**
+     * The form cannot work, or one of its fields could not be shown. A failed field is named by
+     * [CardFormError.elementType], and the form keeps running without it.
+     */
     var onError: ((CardFormError) -> Unit)? = null
 
     /** The latest card-free snapshot, or null before the first field has reported. */
@@ -46,8 +131,17 @@ class CardForm internal constructor(
 
     val isReady: Boolean get() = phase is Phase.Ready
 
-    internal val formId: String = UUID.randomUUID().toString()
+    val status: Status
+        get() = when (phase) {
+            Phase.Opening -> Status.INITIALIZING
+            Phase.Ready -> if (tokenizeCallback == null) Status.READY else Status.TOKENIZING
+            is Phase.Failed -> Status.ERROR
+        }
+
     internal val runtime = PaymentMethodsRuntime.get(activity.application)
+
+    /** The root tag of the form's surface, which its fields carry. Null once the form has ended. */
+    internal val formTag: Int? get() = surface?.rootTag
 
     private sealed interface Phase {
         data object Opening : Phase
@@ -57,38 +151,46 @@ class CardForm internal constructor(
 
     private var phase: Phase = Phase.Opening
 
-    /** Commands reach the bundle only once it listens, which the form's first word proves. */
-    private val whenSettled = mutableListOf<() -> Unit>()
-    private var pendingTokenize: Pair<String, (TokenizeResult) -> Unit>? = null
+    /** What a field of this form starts from when its own option is null. */
+    internal val unstyled: Boolean? = configuration.unstyled
 
-    /** Its own fields, so that [close] can end their screens too. Not a lookup of any kind. */
-    private val fields = mutableListOf<WeakReference<CardFieldView>>()
+    /** The form root's props. A tokenize is requested by naming a new attempt in them. */
+    private val launchOptions: Bundle
+    private var tokenizeSequence = 0
+    private var tokenizeCallback: ((TokenizeResult) -> Unit)? = null
     private var surface: HeadlessSurface?
 
-    /** What the bundle says about this form lands here. Held by the form, so it lasts as long. */
+    /** Receives this form's events from the bundle. */
     private val events = PaymentMethodsEventTarget(::onEvent)
 
     init {
         runtime.follow(activity)
 
-        val props = Bundle().apply {
-            putString("type", PaymentMethodsProtocol.FORM_TYPE)
-            putInt("protocolVersion", PaymentMethodsProtocol.VERSION)
-            putString("formId", formId)
+        /* The form's appearance wins over the session's. */
+        val fontFamily = activity::reactFontFamily
+        val appearance = sessionConfiguration.appearance?.toWire(fontFamily).orEmpty()
+            .overlaid(configuration.appearance?.toWire(fontFamily).orEmpty())
+        val props = wireOf(
+            "type" to PaymentMethodsProtocol.FORM_TYPE,
+            "protocolVersion" to PaymentMethodsProtocol.VERSION,
+            "vaultDetails" to sessionConfiguration.vaultDetails.toWire(),
+            "appearance" to appearance,
+            "locale" to sessionConfiguration.locale,
+            "readyTimeoutMs" to configuration.readyTimeoutMs,
+        ).toBundle().apply {
             putBundle("hyper", hyperswitchConfiguration.toBundle())
-            sessionConfiguration.sdkAuthorization?.let { putString("sdkAuthorization", it) }
-            sessionConfiguration.vaultDetails?.let { putBundle("vaultDetails", it.toBundle()) }
-            configuration.locale?.let { putString("locale", it) }
         }
+        launchOptions = Bundle().apply { putBundle("props", props) }
 
         /* A root that never joins a window. Stopping it is what ends the form in the bundle. */
         surface = HeadlessSurface.start(
             activity.applicationContext,
             runtime.reactHost,
-            Bundle().apply { putBundle("props", props) },
+            launchOptions,
             owner = events,
             moduleName = PaymentMethodsProtocol.FORM_COMPONENT,
         )
+        /* SurfaceOwners holds owners weakly, so the running surface keeps the target alive. */
         surface?.hold(events)
 
         closeWith(activity)
@@ -96,106 +198,76 @@ class CardForm internal constructor(
 
     // Fields
 
-    fun cardNumberField(options: CardFieldOptions = CardFieldOptions(), context: Context = activity) =
-        field(CardElementType.CARD_NUMBER, options, context)
-
-    fun cardExpiryField(options: CardFieldOptions = CardFieldOptions(), context: Context = activity) =
-        field(CardElementType.CARD_EXPIRY, options, context)
-
-    fun cardCvcField(options: CardFieldOptions = CardFieldOptions(), context: Context = activity) =
-        field(CardElementType.CARD_CVC, options, context)
-
-    fun cardholderNameField(options: CardFieldOptions = CardFieldOptions(), context: Context = activity) =
-        field(CardElementType.CARDHOLDER_NAME, options, context)
-
-    fun bind(vararg views: CardFieldView) = onMain {
+    /**
+     * Makes [fields] part of this form; until then they show nothing. A field of another form
+     * leaves it and starts again, empty, in this one. A form takes one field of each type.
+     */
+    fun bind(vararg fields: CardFieldView) = onMain {
         if (surface == null) return@onMain
-        views.forEach { if (it.bindTo(this)) fields.add(WeakReference(it)) }
+        fields.forEach { it.bindTo(this) }
     }
-
-    private fun field(elementType: CardElementType, options: CardFieldOptions, context: Context): CardFieldView =
-        CardFieldView(context, this, elementType, options).also { fields.add(WeakReference(it)) }
 
     // Tokenize
 
     /**
-     * Sends the card to the vault and returns its token. Never throws: a card that cannot be
-     * tokenized is a [TokenizeResult.Failure], and the fields show why.
+     * Sends the card to the vault and returns its token. Never throws: a failure is a
+     * [TokenizeResult.Failure]. [providerData] is passed to the vault's tokenize call and must hold
+     * only JSON values. One tokenize runs at a time; a second fails with `tokenize_in_progress`.
      */
     @JvmSynthetic
-    suspend fun tokenize(): TokenizeResult = suspendCancellableCoroutine { continuation ->
-        tokenize { if (continuation.isActive) continuation.resume(it) }
+    suspend fun tokenize(providerData: Map<String, Any?>? = null): TokenizeResult =
+        suspendCancellableCoroutine { continuation ->
+            tokenize(providerData) { if (continuation.isActive) continuation.resume(it) }
+        }
+
+    @JvmOverloads
+    fun tokenize(providerData: Map<String, Any?>? = null, callback: (TokenizeResult) -> Unit) = onMain {
+        (phase as? Phase.Failed)?.let {
+            callback(TokenizeResult.Failure(TokenizeError.local("form_unavailable", it.message)))
+            return@onMain
+        }
+        if (tokenizeCallback != null) {
+            callback(TokenizeResult.Failure(TokenizeError.local("tokenize_in_progress", "This form is already tokenizing.")))
+            return@onMain
+        }
+        val provider = try {
+            providerData?.let(::providerDataOf)
+        } catch (error: IllegalArgumentException) {
+            callback(TokenizeResult.Failure(TokenizeError.local("invalid_provider_data", "providerData: ${error.message}")))
+            return@onMain
+        }
+        tokenizeCallback = callback
+        tokenizeSequence += 1
+        /* Asked before the form is ready, it waits for it in the bundle, up to `readyTimeoutMs`. */
+        launchOptions.getBundle("props")?.putBundle("tokenize", wireOf("attempt" to tokenizeSequence).toBundle().apply {
+            provider?.let { putBundle("providerData", it.toBundle()) }
+        })
+        surface?.updateProps(launchOptions)
     }
 
-    fun tokenize(callback: (TokenizeResult) -> Unit) = onMain {
-        whenFormSettles {
-            val failed = phase as? Phase.Failed
-            when {
-                failed != null ->
-                    callback(TokenizeResult.Failure(TokenizeError.local("form_unavailable", failed.message)))
-
-                pendingTokenize != null ->
-                    callback(TokenizeResult.Failure(TokenizeError.local("tokenize_in_progress", "This form is already tokenizing.")))
-
-                else -> {
-                    val commandId = UUID.randomUUID().toString()
-                    pendingTokenize = commandId to callback
-                    send(commandId, "tokenize", null)
-                }
-            }
-        }
+    private fun resolveTokenize(result: TokenizeResult) {
+        val callback = tokenizeCallback ?: return
+        tokenizeCallback = null
+        callback(result)
     }
 
     /** Ends the form and clears the card. Its fields go blank. Safe to call more than once. */
-    fun close() = onMain {
-        surface?.stop()
-        surface = null
-        fields.forEach { it.get()?.stop() }
-        fields.clear()
-        settle(Phase.Failed("The card form was closed."))
-        pendingTokenize?.second?.invoke(
-            TokenizeResult.Failure(TokenizeError.local("form_unavailable", "The card form was closed."))
-        )
-        pendingTokenize = null
-    }
+    fun close() = onMain { end("The card form was closed.") }
 
-    // Internal
-
-    internal fun send(fieldCommand: String, elementType: CardElementType) = onMain {
-        whenFormSettles {
-            if (phase is Phase.Ready) send(UUID.randomUUID().toString(), fieldCommand, elementType)
-        }
-    }
-
-    private fun send(commandId: String, name: String, elementType: CardElementType?) {
-        val rootTag = surface?.rootTag ?: return
-        runtime.send(
-            Arguments.createMap().apply {
-                putInt("rootTag", rootTag)
-                putString("formId", formId)
-                putString("commandId", commandId)
-                putString("name", name)
-                elementType?.let { putString("elementType", it.wire) }
-            }
-        )
-    }
-
-    private fun whenFormSettles(work: () -> Unit) {
-        if (phase is Phase.Opening) whenSettled.add(work) else work()
-    }
-
-    private fun settle(next: Phase) {
-        if (phase !is Phase.Opening) return
-        phase = next
-        val waiting = whenSettled.toList()
-        whenSettled.clear()
-        waiting.forEach { it() }
+    /** Ends the form: stops its root and answers a pending tokenize with [message]. */
+    private fun end(message: String) {
+        val surface = surface ?: return
+        this.surface = null
+        surface.stop()
+        phase = Phase.Failed(message)
+        resolveTokenize(TokenizeResult.Failure(TokenizeError.local("form_unavailable", message)))
     }
 
     private fun onEvent(name: String, payload: Map<String, Any?>) {
         when (name) {
             PaymentMethodsProtocol.FORM_READY -> {
-                settle(Phase.Ready)
+                if (phase !is Phase.Opening) return
+                phase = Phase.Ready
                 onReady?.invoke()
             }
 
@@ -206,26 +278,22 @@ class CardForm internal constructor(
                 onChange?.invoke(next)
             }
 
+            /* The bundle has no form for this root any more, so the root is stopped. */
             PaymentMethodsProtocol.FORM_ERROR -> {
                 val message = payload["message"] as? String ?: "The card form could not be shown."
-                settle(Phase.Failed(message))
+                end(message)
                 onError?.invoke(CardFormError(message))
             }
 
-            PaymentMethodsProtocol.COMMAND_RESULT -> {
-                val pending = pendingTokenize ?: return
-                if (pending.first != payload["commandId"]) return
-                pendingTokenize = null
-                pending.second(tokenizeResultOf(payload))
+            /* A result for another attempt is not this tokenize's. */
+            PaymentMethodsProtocol.TOKENIZE_RESULT -> {
+                if ((payload["attempt"] as? Number)?.toInt() != tokenizeSequence) return
+                resolveTokenize(tokenizeResultOf(payload["result"] as? Map<*, *> ?: emptyMap<String, Any?>()))
             }
         }
     }
 
-    /**
-     * A view has no moment at which it is known to be gone for good, and nothing else would
-     * end the form, so the Activity's end does. The registration also keeps this form alive
-     * for the Activity's life, so dropping your own reference does not strand a running form.
-     */
+    /** Closes the form with its Activity, and keeps it alive until then. */
     private fun closeWith(activity: Activity) {
         if (activity is LifecycleOwner) {
             activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -250,6 +318,6 @@ class CardForm internal constructor(
     }
 
     private fun onMain(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) block() else Handler(Looper.getMainLooper()).post(block)
+        if (UiThreadUtil.isOnUiThread()) block() else UiThreadUtil.runOnUiThread(block)
     }
 }

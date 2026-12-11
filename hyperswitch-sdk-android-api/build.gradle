@@ -27,4 +27,5 @@ dependencies {
     api project(":hyperswitch-sdk-android-common")
     implementation libs.androidx.annotation
     implementation libs.androidx.preference
+    implementation libs.kotlin.coroutines
 }

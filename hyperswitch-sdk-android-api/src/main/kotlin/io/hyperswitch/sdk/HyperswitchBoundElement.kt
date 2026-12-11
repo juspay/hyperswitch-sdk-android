@@ -1,18 +1,17 @@
 package io.hyperswitch.sdk
 
+import androidx.annotation.RestrictTo
 import io.hyperswitch.PaymentEventSubscriptionBuilder
 import io.hyperswitch.paymentsheet.PaymentRequestData
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
-import io.hyperswitch.utils.ConversionUtils
-import io.hyperswitch.view.HyperswitchElement
 import io.hyperswitch.view.PaymentResultListener
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 class HyperswitchBoundElement internal constructor(
     private val paymentSession: PaymentSession,
-    private val element: HyperswitchElement,
+    private val element: BindableElement,
     configuration: PaymentSheet.Configuration? = null,
     subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null
 ) {
@@ -20,11 +19,11 @@ class HyperswitchBoundElement internal constructor(
     /** Secondary constructor accepting a raw configurationMap (mirrors the presentPaymentSheet overload). */
     internal constructor(
         paymentSession: PaymentSession,
-        element: HyperswitchElement,
+        element: BindableElement,
         configurationMap: Map<String, Any?>,
         subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null
     ) : this(paymentSession, element, null, subscribe) {
-        element.setConfiguration(ConversionUtils.convertMapToReadableMap(configurationMap))
+        element.setConfiguration(configurationMap)
     }
 
     init {
@@ -51,7 +50,7 @@ class HyperswitchBoundElement internal constructor(
     }
 
     fun setConfiguration(configurationMap: Map<String, Any?>) {
-        element.setConfiguration(ConversionUtils.convertMapToReadableMap(configurationMap))
+        element.setConfiguration(configurationMap)
     }
 
     fun onPaymentResult(listener: PaymentResultListener) {
@@ -63,7 +62,8 @@ class HyperswitchBoundElement internal constructor(
     }
 
     /** Pass-through [onPaymentResult]: the bundle's raw result JSON out. */
-    internal fun onPaymentResultRaw(onResult: (String) -> Unit) {
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun onPaymentResultRaw(onResult: (String) -> Unit) {
         element.onPaymentResultRaw(onResult)
     }
 
@@ -87,7 +87,8 @@ class HyperswitchBoundElement internal constructor(
     }
 
     /** Pass-through [confirmPayment]: the bundle's raw result JSON out. */
-    internal fun confirmPaymentRaw(onResult: (String) -> Unit) {
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun confirmPaymentRaw(onResult: (String) -> Unit) {
         element.confirmPaymentRaw(onResult)
     }
 

@@ -1,7 +1,6 @@
 package io.hyperswitch.react
 
 import io.hyperswitch.paymentsheet.PaymentResult
-import org.json.JSONObject
 
 /**
  * A result as the bundle exits with it: its `{status, type, code, message}` JSON. Result handlers
@@ -32,13 +31,3 @@ internal fun interface ResultHandler {
         fun raw(fn: (String) -> Unit) = ResultHandler { fn(it.json) }
     }
 }
-
-/** [this] as the bundle's exit JSON would carry it. */
-internal fun PaymentResult.toExitJson(): String = when (this) {
-    is PaymentResult.Completed -> JSONObject().put("status", data)
-    is PaymentResult.Canceled -> JSONObject().put("status", "cancelled")
-    is PaymentResult.Failed -> JSONObject()
-        .put("status", "failed")
-        .put("code", throwable.cause?.message ?: "")
-        .put("message", throwable.message ?: "")
-}.toString()

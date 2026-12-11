@@ -1,6 +1,7 @@
 package io.hyperswitch.sdk
 
 import android.app.Activity
+import androidx.annotation.RestrictTo
 import io.hyperswitch.PaymentEventSubscriptionBuilder
 import io.hyperswitch.model.ElementsUpdateResult
 import io.hyperswitch.model.HyperswitchBaseConfiguration
@@ -9,7 +10,6 @@ import io.hyperswitch.paymentsession.PaymentSessionHandler
 import io.hyperswitch.paymentsession.SavedPaymentMethodsConfiguration
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
-import io.hyperswitch.view.HyperswitchElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +37,7 @@ class Elements internal constructor(
     ).also { it.initPaymentSession(sessionConfiguration) }
 
     fun bind(
-        element: HyperswitchElement,
+        element: BindableElement,
         configuration: PaymentSheet.Configuration? = null,
         subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null
     ): HyperswitchBoundElement {
@@ -47,7 +47,7 @@ class Elements internal constructor(
     }
 
     fun bind(
-        element: HyperswitchElement,
+        element: BindableElement,
         configurationMap: Map<String, Any?>,
         subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null
     ): HyperswitchBoundElement {
@@ -152,5 +152,6 @@ class Elements internal constructor(
     suspend fun launchGooglePay(): PaymentResult = paymentSession.launchGooglePay()
 
     /** Pass-through [launchGooglePay]: the bundle's raw result JSON out. */
-    internal fun launchGooglePayRaw(resultCallback: (String) -> Unit) = paymentSession.launchGooglePayRaw(resultCallback)
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun launchGooglePayRaw(resultCallback: (String) -> Unit) = paymentSession.launchGooglePayRaw(resultCallback)
 }

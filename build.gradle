@@ -37,6 +37,7 @@ rootProject.allprojects {
 
 def runtimeDeps = [
         'react-native-inappbrowser-reborn',
+        'react-native-safe-area-context',
         'react-native-svg',
         'sentry_react-native',
 ]
@@ -55,6 +56,25 @@ def runtimeDepsOptional = [
         'juspay-tech_react-native-hyperswitch-scancard',
         'react-native-klarna-inapp-sdk',
 ]
+
+/*
+ * The React Native libraries published from this build must not carry React Native's own native
+ * libraries: an app gets those once, from react-android and hermes-android.
+ */
+subprojects {
+    plugins.withId('com.android.library') {
+        if (runtimeDeps.contains(project.name) || runtimeDepsOptional.contains(project.name)) {
+            android.packagingOptions {
+                exclude "**/libc++_shared.so"
+                exclude "**/libfbjni.so"
+                exclude "**/libjsi.so"
+                exclude "**/libreactnative.so"
+                exclude "**/libhermes.so"
+                exclude "**/libhermestooling.so"
+            }
+        }
+    }
+}
 
 def configurePomMetadata = { root ->
     root.appendNode('name', 'Hyperswitch SDK for Android')

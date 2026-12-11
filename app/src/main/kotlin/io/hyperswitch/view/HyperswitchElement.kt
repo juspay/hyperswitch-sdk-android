@@ -10,7 +10,9 @@ import io.hyperswitch.paymentsheet.PaymentRequestData
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
 import io.hyperswitch.react.ResultHandler
+import io.hyperswitch.sdk.BindableElement
 import io.hyperswitch.sdk.PaymentSession
+import io.hyperswitch.utils.ConversionUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,7 +28,7 @@ open class HyperswitchElement @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr), BindableElement {
 
     private val internalView: PaymentWidgetView = PaymentWidgetView(context, attrs, defStyleAttr)
 
@@ -67,7 +69,7 @@ open class HyperswitchElement @JvmOverloads constructor(
     }
 
 
-    internal fun bind(session: PaymentSession) {
+    override fun bind(session: PaymentSession) {
         // A widget already on screen belongs to the session it was started for: it shows that
         // session's intent and carries its tag, by which JS scopes updateIntent to it. Bound to
         // another session it starts over, or it would stay the old session's widget for good.
@@ -95,7 +97,7 @@ open class HyperswitchElement @JvmOverloads constructor(
      * Registers an internal result handler that cleans up on completion.
      */
 
-    fun initWidget(config: HyperswitchBaseConfiguration) {
+    override fun initWidget(config: HyperswitchBaseConfiguration) {
         internalView.initWidget(config)
         type?.let { internalView.setWidgetType(it) }
         internalView.onPaymentResult(PaymentResultListener { result ->
@@ -108,7 +110,7 @@ open class HyperswitchElement @JvmOverloads constructor(
     /**
      * Sets the SDK authorization token.
      */
-    fun setSdkAuthorization(sdkAuthorization: String) {
+    override fun setSdkAuthorization(sdkAuthorization: String) {
         internalView.setSdkAuthorization(sdkAuthorization)
     }
 
@@ -135,14 +137,14 @@ open class HyperswitchElement @JvmOverloads constructor(
     /**
      * Callback variant — caller is responsible for any post-result cleanup.
      */
-    fun confirmPayment(callback: (PaymentResult) -> Unit) {
+    override fun confirmPayment(callback: (PaymentResult) -> Unit) {
         refusal()?.let { return callback(it) }
         syncCredentials()
         internalView.confirmPayment(callback)
     }
 
     /** Pass-through [confirmPayment]: the bundle's raw result JSON out. */
-    internal fun confirmPaymentRaw(callback: (String) -> Unit) {
+    override fun confirmPaymentRaw(callback: (String) -> Unit) {
         val handler = ResultHandler.raw(callback)
         refusal()?.let { return handler(it) }
         syncCredentials()
@@ -150,21 +152,21 @@ open class HyperswitchElement @JvmOverloads constructor(
     }
 
 
-    fun onPaymentConfirmButtonClick(callback: (data: PaymentRequestData?, onConfirmPaymentCallback: (Boolean) -> Unit) -> Unit){
+    override fun onPaymentConfirmButtonClick(callback: (data: PaymentRequestData?, onConfirmPaymentCallback: (Boolean) -> Unit) -> Unit){
         internalView.onPaymentConfirmButtonClick(callback)
     }
 
     /**
      * Registers a result handler using PaymentResultListener.
      */
-    fun onPaymentResult(listener: PaymentResultListener) {
+    override fun onPaymentResult(listener: PaymentResultListener) {
         internalView.onPaymentResult(listener)
     }
 
     /**
      * Registers a result handler with a lambda. Widget is removed only on completion.
      */
-    fun onPaymentResult(onResult: (PaymentResult) -> Unit) {
+    override fun onPaymentResult(onResult: (PaymentResult) -> Unit) {
         internalView.onPaymentResult(PaymentResultListener { result ->
             onResult(result)
             if (result is PaymentResult.Completed) {
@@ -174,7 +176,7 @@ open class HyperswitchElement @JvmOverloads constructor(
     }
 
     /** Pass-through [onPaymentResult]: the bundle's raw result JSON out. */
-    internal fun onPaymentResultRaw(onResult: (String) -> Unit) {
+    override fun onPaymentResultRaw(onResult: (String) -> Unit) {
         internalView.onPaymentResult(ResultHandler { payload ->
             onResult(payload.json)
             if (payload.result is PaymentResult.Completed) {
@@ -220,8 +222,13 @@ open class HyperswitchElement @JvmOverloads constructor(
     }
 
     /** Native path - sets configuration using PaymentSheet.Configuration */
-    fun setConfiguration(configuration: PaymentSheet.Configuration) {
+    override fun setConfiguration(configuration: PaymentSheet.Configuration) {
         internalView.setConfiguration(configuration)
+    }
+
+    /** A raw configuration map (mirrors the presentPaymentSheet overload). */
+    override fun setConfiguration(configurationMap: Map<String, Any?>) {
+        internalView.setConfiguration(ConversionUtils.convertMapToReadableMap(configurationMap))
     }
 
     /** RN bridge path - sets configuration using ReadableMap */
@@ -229,11 +236,11 @@ open class HyperswitchElement @JvmOverloads constructor(
         internalView.setConfiguration(configuration)
     }
 
-    fun setSubscribedEvents(events: List<String>) {
+    override fun setSubscribedEvents(events: List<String>) {
         internalView.setSubscribedEvents(events)
     }
 
-    fun setOnEventCallback(listener: PaymentEventListener) {
+    override fun setOnEventCallback(listener: PaymentEventListener) {
         internalView.onEvent(listener)
     }
 

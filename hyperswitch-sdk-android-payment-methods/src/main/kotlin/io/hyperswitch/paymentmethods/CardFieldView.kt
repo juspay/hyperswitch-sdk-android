@@ -6,6 +6,7 @@ import android.util.AttributeSet
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.runtime.ReactSurfaceView
 import io.hyperswitch.paymentmethods.react.PaymentMethodsEventTarget
@@ -15,30 +16,32 @@ import io.hyperswitch.reactnative.R as ReactNativeR
 import kotlin.math.ceil
 
 /**
- * One field of a [CardForm]. Get one from the form and place it like any other view. What is
- * typed into it cannot be read back; [state] says whether it is complete and valid.
+ * One field of a [CardForm]. Declare it in a layout with `app:elementType`, or make one in code,
+ * and make it part of a form with [CardForm.bind]. What is typed into it cannot be read back;
+ * [state] says whether it is complete and valid. The field runs only while it is in a window.
  */
 class CardFieldView : FrameLayout {
 
     val elementType: CardElementType
 
-    /** Kept so the form, and with it the card, lasts while any of its fields is in use. */
+    /** The field's form, which the field keeps alive. Null until bound. */
     private var form: CardForm? = null
 
-    private val options: CardFieldOptions
+    /** The field's own options, as props. One left out takes its form's. */
+    private var options: WireMap
 
-    internal constructor(
+    /** In code. Shows nothing until [CardForm.bind] makes it part of a form. */
+    @JvmOverloads
+    constructor(
         context: Context,
-        form: CardForm,
         elementType: CardElementType,
-        options: CardFieldOptions,
+        options: CardFieldOptions = CardFieldOptions(),
     ) : super(context) {
         this.elementType = elementType
-        this.options = options
-        this.form = form
-        start(form)
+        this.options = options.toWire(context::reactFontFamily)
     }
 
+    /** From a layout. Shows nothing until [CardForm.bind] makes it part of a form. */
     @JvmOverloads
     constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int = 0) : super(context, attrs, defStyleAttr) {
         val read = context.obtainStyledAttributes(attrs, R.styleable.CardFieldView, defStyleAttr, 0)
@@ -62,7 +65,8 @@ class CardFieldView : FrameLayout {
                     CardFieldOptions.CvcIcon.entries.firstOrNull { it.wire == text }
                         ?: throw IllegalArgumentException("app:cvcIcon is \"default\" or \"hidden\", not \"$text\".")
                 },
-            )
+                cardBrandIcon = choice(R.styleable.CardFieldView_cardBrandIcon, CardFieldOptions.CardBrandIcon.entries),
+            ).toWire(context::reactFontFamily)
         } finally {
             read.recycle()
         }
@@ -77,29 +81,49 @@ class CardFieldView : FrameLayout {
     var state: CardFieldState? = null
         private set
 
+    /** The field root's props: its options and its last requests. */
+    private val props = Bundle()
+    private var requestSequence = 0
     private var surface: ReactSurfaceImpl? = null
 
-    /** What the bundle says about this field lands here. Held by the view, so it lasts as long. */
+    /** Receives this field's events from the bundle. */
     private val events = PaymentMethodsEventTarget(::onEvent)
     private var measuredContentHeight = 0
+
+    /** The content's reported height in pixels; 0 before it reports. */
     private var contentHeight = 0
 
-    internal fun bindTo(form: CardForm): Boolean {
-        val current = this.form
-        if (current === form) return false
-        check(current == null) { "This CardFieldView already belongs to another CardForm." }
+    /** Joins [form]. A field of another form leaves it and starts again, empty, in this one. */
+    internal fun bindTo(form: CardForm) {
+        if (this.form === form) return
+        stop()
         this.form = form
-        start(form)
-        return true
+        if (isAttachedToWindow) start()
     }
 
-    private fun start(form: CardForm) {
-        val props = options.toBundle().apply {
-            putString("type", PaymentMethodsProtocol.FIELD_TYPE)
-            putInt("protocolVersion", PaymentMethodsProtocol.VERSION)
-            putString("formId", form.formId)
-            putString("elementType", elementType.wire)
-        }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        start()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        stop()
+    }
+
+    /** Starts the field's root, once the field has a live form. */
+    private fun start() {
+        val form = form ?: return
+        val formTag = form.formTag ?: return
+        if (surface != null) return
+
+        /* A new root starts from the options alone: earlier requests are not repeated. */
+        props.clear()
+        props.putAll(wireOf("unstyled" to form.unstyled).overlaid(options).toBundle())
+        props.putString("type", PaymentMethodsProtocol.FIELD_TYPE)
+        props.putInt("protocolVersion", PaymentMethodsProtocol.VERSION)
+        props.putInt("formTag", formTag)
+        props.putString("elementType", elementType.wire)
 
         val surface = ReactSurfaceImpl(
             context,
@@ -108,21 +132,32 @@ class CardFieldView : FrameLayout {
         )
         val view = ReactSurfaceView(context, surface)
         SurfaceOwners.attach(view, events)
+        /* SurfaceOwners holds owners weakly, so the view keeps the target alive under the SDK's own tag. */
         setTag(ReactNativeR.id.hs_event_target, events)
         surface.attachView(view)
         surface.attach(form.runtime.reactHost)
         surface.start()
         this.surface = surface
 
-        /* The width is the app's to decide and the height is the field's. */
+        /* The app sets the width; the content sets the height. */
         addView(view, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
+    /** Ends the field's root. */
+    private fun stop() {
+        val surface = surface ?: return
+        this.surface = null
+        setTag(ReactNativeR.id.hs_event_target, null)
+        getChildAt(0)?.let { SurfaceOwners.attach(it, null) }
+        surface.stop()
+        surface.detach()
+        removeAllViews()
+        collapse()
+    }
+
     /**
-     * A parent sizing itself may measure with no width at all: a weighted row does, to find a
-     * baseline. Passed on, that would lay the field out empty for a moment, and Android takes
-     * focus away from a view that becomes empty, so the keyboard would close as it opened.
-     * Such a pass is answered from the last real one and never reaches React.
+     * A parent may measure with no width at all (a weighted row does). Passed on, that would empty
+     * the field for a moment and close the keyboard, so such a pass is answered from the last real one.
      */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -131,6 +166,8 @@ class CardFieldView : FrameLayout {
             return
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        /* Content that mounts after this pass would leave the field 0 high, so it is held to the
+           height the content reported. A height the app set exactly still wins. */
         val surfaceView = getChildAt(0)
         if (surfaceView != null && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY &&
             measuredHeight < contentHeight
@@ -145,28 +182,37 @@ class CardFieldView : FrameLayout {
         measuredContentHeight = measuredHeight
     }
 
-    fun focus() {
-        form?.send("focus", elementType)
+    fun focus() = request("focus")
+
+    fun blur() = request("blur")
+
+    fun clear() = request("clear")
+
+    /**
+     * Changes the field's options. An option set in [options] replaces the field's; one left null
+     * keeps it.
+     */
+    fun update(options: CardFieldOptions) = onMain {
+        this.options = this.options.overlaid(options.toWire(context::reactFontFamily))
+        /* Not started yet: it starts with these options. */
+        if (surface == null) return@onMain
+        props.putAll(this.options.toBundle())
+        push()
     }
 
-    fun blur() {
-        form?.send("blur", elementType)
+    /** Asked before the field is drawn, it runs once it is. Requests run in the order asked. */
+    private fun request(name: String) = onMain {
+        requestSequence += 1
+        props.putBundle(name, wireOf("attempt" to requestSequence).toBundle())
+        push()
     }
 
-    fun clear() {
-        form?.send("clear", elementType)
+    private fun push() {
+        surface?.updateInitProps(Bundle().apply { putBundle("props", props) })
     }
 
-    /** Ends this field's screen. The form calls it when the form closes. */
-    internal fun stop() {
-        val surface = surface ?: return
-        this.surface = null
-        form = null
-        setTag(ReactNativeR.id.hs_event_target, null)
-        (getChildAt(0))?.let { SurfaceOwners.attach(it, null) }
-        surface.stop()
-        surface.detach()
-        removeAllViews()
+    /** Takes no room: the field draws nothing. */
+    private fun collapse() {
         contentHeight = 0
         measuredContentHeight = 0
         requestLayout()
@@ -187,13 +233,29 @@ class CardFieldView : FrameLayout {
 
             PaymentMethodsProtocol.FIELD_BLUR -> onBlur?.invoke()
 
+            /* The content's height in dp; zero once the field draws nothing. */
             PaymentMethodsProtocol.FIELD_LAYOUT -> {
                 val height = (payload["height"] as? Number)?.toFloat() ?: return
                 val pixels = ceil(height * resources.displayMetrics.density).toInt()
                 if (pixels == contentHeight) return
-                contentHeight = pixels
-                getChildAt(0)?.requestLayout()
+                if (pixels == 0) {
+                    collapse()
+                } else {
+                    contentHeight = pixels
+                    getChildAt(0)?.requestLayout()
+                }
+            }
+
+            /* Only this field failed: it takes no room and the form keeps running. */
+            PaymentMethodsProtocol.FIELD_ERROR -> {
+                collapse()
+                val message = payload["message"] as? String ?: "The card field could not be shown."
+                form?.onError?.invoke(CardFormError(message, elementType))
             }
         }
+    }
+
+    private fun onMain(block: () -> Unit) {
+        if (UiThreadUtil.isOnUiThread()) block() else UiThreadUtil.runOnUiThread(block)
     }
 }

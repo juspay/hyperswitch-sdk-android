@@ -10,10 +10,11 @@ import io.hyperswitch.model.HyperswitchConfiguration
 import io.hyperswitch.model.HyperswitchEnvironment
 import io.hyperswitch.paymentmethods.CardFieldView
 import io.hyperswitch.paymentmethods.CardForm
-import io.hyperswitch.paymentmethods.Hyperswitch
 import io.hyperswitch.paymentmethods.PaymentMethodSessionConfiguration
 import io.hyperswitch.paymentmethods.TokenizeResult
 import io.hyperswitch.paymentmethods.VaultDetails
+import io.hyperswitch.paymentmethods.initPaymentMethodSession
+import io.hyperswitch.sdk.Hyperswitch
 
 /**
  * Payment Methods SDK demo: three card fields placed by this screen, among its own views,

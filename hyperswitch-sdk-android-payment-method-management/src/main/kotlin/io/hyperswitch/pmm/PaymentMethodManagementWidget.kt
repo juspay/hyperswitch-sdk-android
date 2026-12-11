@@ -16,6 +16,7 @@ import io.hyperswitch.pmm.react.PaymentMethodManagementEventTarget
 import io.hyperswitch.pmm.react.PaymentMethodManagementRuntime
 import io.hyperswitch.react.SurfaceOwners
 import io.hyperswitch.react.parsePaymentResult
+import io.hyperswitch.reactnative.R as ReactNativeR
 
 /**
  * An embeddable PMM view: lists the customer's saved payment methods and takes new
@@ -53,6 +54,8 @@ class PaymentMethodManagementWidget internal constructor(
         val surface = ReactSurfaceImpl(context, PMMProtocol.COMPONENT, props)
         val view = ReactSurfaceView(context, surface)
         SurfaceOwners.attach(view, events)
+        /* SurfaceOwners holds owners weakly, so the view keeps the target alive under the SDK's own tag. */
+        setTag(ReactNativeR.id.hs_event_target, events)
         surface.attachView(view)
         surface.attach(runtime.reactHost)
         this.surface = surface
@@ -125,6 +128,7 @@ class PaymentMethodManagementWidget internal constructor(
         )
         val surface = surface ?: return
         this.surface = null
+        setTag(ReactNativeR.id.hs_event_target, null)
         surfaceView?.let { SurfaceOwners.attach(it, null) }
         surfaceView = null
         surface.stop()
