@@ -76,6 +76,9 @@ public class HSWebChromeClient extends WebChromeClient /*implements LifecycleEve
 
     @Override
     public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+        if (!(view instanceof HSWebView) || !((HSWebView) view).isTrustedOrigin(view.getUrl())) {
+            return false;
+        }
         final HSWebView newWebView = new HSWebView(view.getContext(), args -> {});
 
         WebSettings settings = newWebView.getSettings();
@@ -92,7 +95,7 @@ public class HSWebChromeClient extends WebChromeClient /*implements LifecycleEve
         settings.setAllowFileAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);
         settings.setAllowUniversalAccessFromFileURLs(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         CookieManager.getInstance().setAcceptThirdPartyCookies(newWebView, true);
@@ -119,6 +122,9 @@ public class HSWebChromeClient extends WebChromeClient /*implements LifecycleEve
         newWebView.setWebViewClient(new WebViewClient(){
             @Override
             public boolean shouldOverrideUrlLoading (WebView subview, String url) {
+                if (!isAllowedPopupUrl(url)) {
+                    return true;
+                }
                 WritableMap event = Arguments.createMap();
                 event.putString("targetUrl", url);
                 ((HSWebView) view).dispatchEvent(event);
@@ -126,6 +132,15 @@ public class HSWebChromeClient extends WebChromeClient /*implements LifecycleEve
                 // Actually load the URL!
                 subview.loadUrl(url);
                 return true;
+            }
+
+            @Override
+            public void onPageStarted(WebView subview, String url, android.graphics.Bitmap favicon) {
+                if (!isAllowedPopupUrl(url)) {
+                    subview.stopLoading();
+                    return;
+                }
+                super.onPageStarted(subview, url, favicon);
             }
         });
 
@@ -164,6 +179,10 @@ public class HSWebChromeClient extends WebChromeClient /*implements LifecycleEve
         resultMsg.sendToTarget();
 
         return true;
+    }
+
+    private static boolean isAllowedPopupUrl(String url) {
+        return url != null && ("about:blank".equals(url) || "https".equalsIgnoreCase(Uri.parse(url).getScheme()));
     }
 
     @Override

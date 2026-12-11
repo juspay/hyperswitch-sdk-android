@@ -7,13 +7,14 @@ import org.greenrobot.eventbus.EventBus
 class RedirectActivity : Activity() {
     override fun onResume() {
         super.onResume()
-        EventBus.getDefault().post(
-            RedirectEvent(
-                intent.data?.toString() ?: "chrome tabs activity closed",
-                "cancel",
-                false
-            )
-        )
+        val data = intent.data
+        val eventBus = EventBus.getDefault()
+        if (data != null &&
+            data.scheme.equals("$packageName.hyperswitch", ignoreCase = true) &&
+            eventBus.hasSubscriberForEvent(RedirectEvent::class.java)
+        ) {
+            eventBus.post(RedirectEvent(data.toString(), "cancel", false))
+        }
         finish()
     }
 
