@@ -241,14 +241,14 @@ class HyperModule internal constructor(
         }
     }
 
-    /**
-     * A tapped payment method message action (tappable links). The spec on client-core main
-     * already declares this method, so the module has to implement it to compile. Its native
-     * half is on the feat/tappableLinks branch: until that lands, the action reaches nobody.
-     */
     override fun emitMessageAction(
         rootTag: Double, paymentMethod: String, paymentMethodType: String, index: Double, text: String
     ) {
+        withFragment(rootTag) { fragment ->
+            /* The Activity-fallback sheet is not hosted in a fragment. */
+            fragment?.onMessageAction(paymentMethod, paymentMethodType, index.toInt(), text)
+                ?: PaymentSheetCallbackManager.messageAction?.invoke(paymentMethod, paymentMethodType, index.toInt(), text)
+        }
     }
 
     override fun openIframeBridge(url: String, timeoutMs: Double, callback: Callback) {
