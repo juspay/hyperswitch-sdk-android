@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.uimanager.PixelUtil
-import io.hyperswitch.BuildConfig
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.HyperswitchConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
@@ -16,7 +15,7 @@ import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.paymentsheet.PaymentSheet
 import io.hyperswitch.pmm.react.PMMProtocol
 import io.hyperswitch.pmm.react.PaymentMethodManagementRuntime
-import io.hyperswitch.sdk.HyperswitchInstance
+import io.hyperswitch.reactnative.BuildConfig
 
 /** [sdkAuthorization] comes from your server's payment method session. */
 data class PaymentMethodManagementConfiguration(val sdkAuthorization: String)
@@ -151,8 +150,17 @@ internal object PaymentMethodManagementResultBus {
     }
 }
 
-/** An instance made without a configuration has no key; the surfaces then say so themselves. */
-fun HyperswitchInstance.initPaymentMethodManagement(
-    configuration: PaymentMethodManagementConfiguration,
-): PaymentMethodManagement =
-    PaymentMethodManagement(activity, hsConfig ?: HyperswitchConfiguration(), configuration)
+object Hyperswitch {
+
+    fun init(activity: Activity, configuration: HyperswitchConfiguration): HyperswitchInstance =
+        HyperswitchInstance(activity, configuration)
+}
+
+class HyperswitchInstance internal constructor(
+    private val activity: Activity,
+    private val configuration: HyperswitchBaseConfiguration,
+) {
+
+    fun initPaymentMethodManagement(configuration: PaymentMethodManagementConfiguration): PaymentMethodManagement =
+        PaymentMethodManagement(activity, this.configuration, configuration)
+}

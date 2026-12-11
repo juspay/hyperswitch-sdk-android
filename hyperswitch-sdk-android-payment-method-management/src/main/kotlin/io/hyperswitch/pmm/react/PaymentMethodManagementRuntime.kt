@@ -10,7 +10,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.facebook.react.ReactHost
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
-import io.hyperswitch.react.ReactNativeController
+import io.hyperswitch.react.ReactNativeBootstrap
 import io.hyperswitch.react.SdkHost
 import io.hyperswitch.react.createSdkReactHost
 import java.lang.ref.WeakReference
@@ -105,7 +105,7 @@ internal class PaymentMethodManagementRuntime private constructor(application: A
 
     /** Same construction as the payments host, over the PMM entry file, bundle and package. */
     private fun createReactHost(application: Application): ReactHost {
-        ReactNativeController.initialize(application)
+        ReactNativeBootstrap.initialize(application)
         return createSdkReactHost(application, SdkHost.PAYMENT_METHOD_MANAGEMENT, PaymentMethodManagementPackage(this@PaymentMethodManagementRuntime))
     }
 

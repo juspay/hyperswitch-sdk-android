@@ -103,9 +103,6 @@ class DemoServer(context: Context) {
         const val KEY_SERVER_URL = "server_url"
         const val DEFAULT_SERVER_URL = "http://10.0.2.2:5252"
 
-        // Gateway where the mock server creates `/v1/payment-method-sessions`
-        // (matches PM_SESSION_BASE_URL in .env; the SDK appends `/api` itself).
-        const val PM_SESSION_COMMON_ENDPOINT = "https://app.hyperswitch.io"
         private const val TIMEOUT_MS = 3000
 
         // Same body the RN-web demo harness uses for `create-payment-method-session`.
