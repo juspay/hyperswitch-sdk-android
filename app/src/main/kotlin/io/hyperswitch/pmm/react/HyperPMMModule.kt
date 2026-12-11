@@ -13,7 +13,7 @@ import io.hyperswitch.react.codegen.NativeHyperPMMModuleSpec
 import io.hyperswitch.react.parsePaymentResult
 import org.json.JSONObject
 
-/** The contract between the hyperswitch-payment-method-management bundle and its native owners. */
+/** The contract between the hyperswitch.pmm bundle and its native owners. */
 internal object PMMProtocol {
     const val COMPONENT = "hyperPMM"
 

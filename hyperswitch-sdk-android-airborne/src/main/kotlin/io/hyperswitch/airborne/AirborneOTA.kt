@@ -76,16 +76,16 @@ class AirborneOTA {
             sdkVersion,
             "$baseUrl/mobile-ota/android/${sdkVersion}/config.json",
             "hyperswitch",
-            "hyperswitch.bundle"
+            "hyperswitch.payments.bundle"
         )
     }
 
     fun getBundlePath(): String {
         return try {
             hyperOTAReact.getBundlePath().takeUnless { it.contains("ios") }
-                ?: "assets://hyperswitch.bundle"
+                ?: "assets://hyperswitch.payments.bundle"
         } catch (_: Exception) {
-            "assets://hyperswitch.bundle"
+            "assets://hyperswitch.payments.bundle"
         }
 
     }

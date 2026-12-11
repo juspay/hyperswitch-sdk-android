@@ -42,7 +42,8 @@ react {
     //
     //   The name of the generated asset file containing your JS bundle
     // bundleAssetName = "MyApplication.android.bundle"
-    bundleAssetName = "hyperswitch.bundle"
+    bundleAssetName = "hyperswitch.payments.bundle"
+    entryFile = file("../../index.payments.js")
     //
     //   The entry file for bundle generation. Default is 'index.android.js' or 'index.js'
     // entryFile = file("../js/MyApplication.android.js")

@@ -14,9 +14,9 @@ import com.facebook.react.runtime.hermes.HermesInstance
 
 /** The React hosts the SDK runs. Each is its own realm, over its own entry file and bundle. */
 internal enum class SdkHost(val jsMainModulePath: String, val bundleAssetName: String) {
-    PAYMENTS("index", "hyperswitch.bundle"),
-    PAYMENT_METHODS("index.payment-methods", "hyperswitch-payment-methods.bundle"),
-    PAYMENT_METHOD_MANAGEMENT("index.payment-method-management", "hyperswitch-payment-method-management.bundle"),
+    PAYMENTS("index.payments", "hyperswitch.payments.bundle"),
+    PAYMENT_METHODS("index.pm", "hyperswitch.pm.bundle"),
+    PAYMENT_METHOD_MANAGEMENT("index.pmm", "hyperswitch.pmm.bundle"),
 }
 
 /**
