@@ -1,4 +1,4 @@
-package io.hyperswitch.demoapp.flows.pmm
+package io.hyperswitch.demoapp.flows.paymentmethodmanagement
 
 import android.widget.LinearLayout
 import com.google.android.material.button.MaterialButton

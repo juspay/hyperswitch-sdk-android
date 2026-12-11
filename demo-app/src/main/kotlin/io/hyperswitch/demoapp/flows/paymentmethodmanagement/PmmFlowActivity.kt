@@ -1,25 +1,21 @@
-package io.hyperswitch.demoapp.flows.pmm
+package io.hyperswitch.demoapp.flows.paymentmethodmanagement
 
 import io.hyperswitch.demoapp.R
-import io.hyperswitch.demoapp.core.DemoServer
 import io.hyperswitch.demoapp.core.FlowActivity
 import io.hyperswitch.demoapp.core.ResultSheet
 import io.hyperswitch.paymentsheet.PaymentResult
+import io.hyperswitch.pmm.Hyperswitch
 import io.hyperswitch.pmm.PaymentMethodManagement
 import io.hyperswitch.pmm.PaymentMethodManagementConfiguration
-import io.hyperswitch.pmm.initPaymentMethodManagement
 
 abstract class PmmFlowActivity : FlowActivity() {
 
     protected suspend fun createManagement(): PaymentMethodManagement {
         val credentials = server.createPaymentMethodSession()
-        return hyperswitch(
+        return Hyperswitch.init(this, configuration(
             publishableKey = credentials.publishableKey,
             profileId = credentials.profileId,
-            // PM sessions are created against the new gateway (see .env
-            // PM_SESSION_BASE_URL) — point every PMM API call there.
-            commonEndpoint = DemoServer.PM_SESSION_COMMON_ENDPOINT,
-        ).initPaymentMethodManagement(PaymentMethodManagementConfiguration(credentials.sdkAuthorization))
+        )).initPaymentMethodManagement(PaymentMethodManagementConfiguration(credentials.sdkAuthorization))
     }
 
     protected fun showManagementResult(result: PaymentResult) = runOnUiThread {

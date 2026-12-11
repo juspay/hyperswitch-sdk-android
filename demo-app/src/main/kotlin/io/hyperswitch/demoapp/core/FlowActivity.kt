@@ -20,6 +20,7 @@ import com.google.android.material.snackbar.Snackbar
 import io.hyperswitch.demoapp.R
 import io.hyperswitch.model.CustomEndpointConfiguration
 import io.hyperswitch.model.HyperswitchConfiguration
+import io.hyperswitch.model.HyperswitchEnvironment
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.sdk.HyperInterface
 import io.hyperswitch.sdk.Hyperswitch
@@ -143,10 +144,17 @@ abstract class FlowActivity : AppCompatActivity(), HyperInterface {
         commonEndpoint: String? = null,
     ): HyperswitchInstance = Hyperswitch.init(
         activity = this,
-        config = HyperswitchConfiguration(
-            publishableKey = publishableKey,
-            profileId = profileId,
-            customConfig = commonEndpoint?.let { CustomEndpointConfiguration(commonEndpoint = it) },
-        ),
+        config = configuration(publishableKey, profileId, commonEndpoint),
+    )
+
+    protected fun configuration(
+        publishableKey: String,
+        profileId: String?,
+        commonEndpoint: String? = null,
+    ) = HyperswitchConfiguration(
+        publishableKey = publishableKey,
+        profileId = profileId,
+        environment = HyperswitchEnvironment.SANDBOX,
+        customConfig = commonEndpoint?.let { CustomEndpointConfiguration(commonEndpoint = it) },
     )
 }
