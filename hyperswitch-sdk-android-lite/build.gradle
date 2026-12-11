@@ -3,7 +3,7 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "kotlin-parcelize"
 
 group = "io.hyperswitch"
-version = liteSdkVersion
+version = paymentsLiteVersion
 
 android {
     namespace 'io.hyperswitch.lite'
@@ -11,7 +11,7 @@ android {
     defaultConfig {
         minSdkVersion rootProject.ext.minSdkVersion
         consumerProguardFiles "consumer-rules.pro"
-        buildConfigField "String", "VERSION_NAME", "\"${liteSdkVersion}\""
+        buildConfigField "String", "VERSION_NAME", "\"${paymentsLiteVersion}\""
     }
     buildTypes {
         release {
