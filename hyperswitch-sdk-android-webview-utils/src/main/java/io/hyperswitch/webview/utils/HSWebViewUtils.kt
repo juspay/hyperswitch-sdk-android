@@ -27,4 +27,9 @@ internal object HSWebViewUtils {
      */
     @JvmStatic
     fun validateHttpsUrl(value: String?): Boolean = httpsOrigin(value) != null
+
+    fun jsonForScript(json: String): String =
+        json.replace("<", "\\u003c")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
 }

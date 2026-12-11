@@ -356,7 +356,7 @@ class HSWebViewManagerImpl(
                     webView.evaluateJavascriptWithFallback(
                         "(function () {" +
                             "var event;" +
-                            "var data = " + eventInitDict.toString() + ";" +
+                            "var data = " + HSWebViewUtils.jsonForScript(eventInitDict.toString()) + ";" +
                             "try {" +
                             "event = new MessageEvent('message', data);" +
                             "} catch (e) {" +
@@ -439,15 +439,19 @@ class HSWebViewManagerImpl(
         if (source != null) {
             if (source.hasKey("html")) {
                 val html = source.getString("html")
-                val baseUrl = if (source.hasKey("baseUrl")) source.getString("baseUrl") else ""
-                view.addTrustedOrigin(baseUrl)
+                val baseUrl =
+                    (if (source.hasKey("baseUrl")) source.getString("baseUrl") else null)
+                        ?.takeIf { HSWebViewUtils.validateHttpsUrl(it) }
+                if (baseUrl != null) {
+                    view.addTrustedOrigin(baseUrl)
+                }
                 /*
                  * Fallback bridge only: with a null historyUrl, getUrl() and onPageStarted report
                  * about:blank, so the fallback would treat this trusted page as untrusted and drop
                  * its messages. Report baseUrl there instead; the listener path stays unchanged.
                  */
                 val historyUrl =
-                    if (!HSWebView.isWebMessageListenerSupported() && view.isTrustedOrigin(baseUrl)) baseUrl else null
+                    if (baseUrl != null && !HSWebView.isWebMessageListenerSupported() && view.isTrustedOrigin(baseUrl)) baseUrl else null
                 view.loadDataWithBaseURL(
                     baseUrl,
                     html!!,
