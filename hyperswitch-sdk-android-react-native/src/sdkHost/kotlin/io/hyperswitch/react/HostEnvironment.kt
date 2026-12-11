@@ -7,8 +7,8 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import com.facebook.react.soloader.OpenSourceMergedSoMapping
 import com.facebook.react.uimanager.DisplayMetricsHolder
 import com.facebook.soloader.SoLoader
-import io.hyperswitch.BuildConfig
-import io.hyperswitch.R
+import io.hyperswitch.reactnative.BuildConfig
+import io.hyperswitch.reactnative.R
 import io.hyperswitch.logs.CrashHandler
 
 /**

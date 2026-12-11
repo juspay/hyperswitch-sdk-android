@@ -1,11 +1,12 @@
 package io.hyperswitch.react
 
 import android.view.View
+import androidx.annotation.RestrictTo
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.common.UIManagerType
-import io.hyperswitch.R
+import io.hyperswitch.reactnative.R
 import java.lang.ref.WeakReference
 
 /** Owner of a prefetch surface: receives the JS reply to an updateIntent round trip. */
@@ -18,7 +19,8 @@ fun interface UpdateIntentReplyTarget {
  * maps a root tag to the surface's root view, so the owner of a surface is kept
  * on that view and nothing is registered anywhere else.
  */
-internal object SurfaceOwners {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+object SurfaceOwners {
 
     /**
      * Marks [view], a surface's root view, as owned by [owner]; null clears it. The reference

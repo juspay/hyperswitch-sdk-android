@@ -76,7 +76,8 @@ class CardForm internal constructor(
             putInt("protocolVersion", PaymentMethodsProtocol.VERSION)
             putString("formId", formId)
             putBundle("hyper", hyperswitchConfiguration.toBundle())
-            putString("sdkAuthorization", sessionConfiguration.sdkAuthorization)
+            sessionConfiguration.sdkAuthorization?.let { putString("sdkAuthorization", it) }
+            sessionConfiguration.vaultDetails?.let { putBundle("vaultDetails", it.toBundle()) }
             configuration.locale?.let { putString("locale", it) }
         }
 
@@ -88,6 +89,7 @@ class CardForm internal constructor(
             owner = events,
             moduleName = PaymentMethodsProtocol.FORM_COMPONENT,
         )
+        surface?.hold(events)
 
         closeWith(activity)
     }
@@ -105,6 +107,11 @@ class CardForm internal constructor(
 
     fun cardholderNameField(options: CardFieldOptions = CardFieldOptions(), context: Context = activity) =
         field(CardElementType.CARDHOLDER_NAME, options, context)
+
+    fun bind(vararg views: CardFieldView) = onMain {
+        if (surface == null) return@onMain
+        views.forEach { if (it.bindTo(this)) fields.add(WeakReference(it)) }
+    }
 
     private fun field(elementType: CardElementType, options: CardFieldOptions, context: Context): CardFieldView =
         CardFieldView(context, this, elementType, options).also { fields.add(WeakReference(it)) }

@@ -4,10 +4,18 @@ import android.app.Activity
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.HyperswitchConfiguration
 import io.hyperswitch.paymentmethods.react.PaymentMethodsRuntime
-import io.hyperswitch.sdk.HyperswitchInstance
 
 /** [sdkAuthorization] comes from your server's payment method session. */
-data class PaymentMethodSessionConfiguration(val sdkAuthorization: String)
+data class PaymentMethodSessionConfiguration(
+    val sdkAuthorization: String? = null,
+    val vaultDetails: VaultDetails? = null,
+) {
+    init {
+        require(!sdkAuthorization.isNullOrEmpty() || vaultDetails != null) {
+            "PaymentMethodSessionConfiguration needs sdkAuthorization or vaultDetails."
+        }
+    }
+}
 
 /** A payment method session: the place card forms come from. */
 class PaymentMethodSession internal constructor(
@@ -28,6 +36,17 @@ class PaymentMethodSession internal constructor(
         CardForm(activity, hyperswitchConfiguration, this.configuration, configuration)
 }
 
-/** An instance made without a configuration has no key; the form then says so itself. */
-fun HyperswitchInstance.initPaymentMethodSession(configuration: PaymentMethodSessionConfiguration): PaymentMethodSession =
-    PaymentMethodSession(activity, hsConfig ?: HyperswitchConfiguration(), configuration)
+object Hyperswitch {
+
+    fun init(activity: Activity, configuration: HyperswitchConfiguration): HyperswitchInstance =
+        HyperswitchInstance(activity, configuration)
+}
+
+class HyperswitchInstance internal constructor(
+    private val activity: Activity,
+    private val configuration: HyperswitchBaseConfiguration,
+) {
+
+    fun initPaymentMethodSession(configuration: PaymentMethodSessionConfiguration): PaymentMethodSession =
+        PaymentMethodSession(activity, this.configuration, configuration)
+}

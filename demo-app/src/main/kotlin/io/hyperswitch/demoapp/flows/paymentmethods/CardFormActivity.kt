@@ -1,24 +1,19 @@
 package io.hyperswitch.demoapp.flows.paymentmethods
 
-import android.content.res.ColorStateList
-import android.view.Gravity
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.core.widget.TextViewCompat
+import android.view.LayoutInflater
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.textview.MaterialTextView
 import io.hyperswitch.demoapp.R
 import io.hyperswitch.demoapp.core.FlowActivity
 import io.hyperswitch.demoapp.core.ResultSheet
-import io.hyperswitch.demoapp.core.dp
 import io.hyperswitch.demoapp.core.sectionHeader
-import io.hyperswitch.paymentmethods.CardFieldOptions
+import io.hyperswitch.model.HyperswitchConfiguration
+import io.hyperswitch.model.HyperswitchEnvironment
+import io.hyperswitch.paymentmethods.CardFieldView
 import io.hyperswitch.paymentmethods.CardForm
+import io.hyperswitch.paymentmethods.Hyperswitch
 import io.hyperswitch.paymentmethods.PaymentMethodSessionConfiguration
 import io.hyperswitch.paymentmethods.TokenizeResult
-import io.hyperswitch.paymentmethods.initPaymentMethodSession
+import io.hyperswitch.paymentmethods.VaultDetails
 
 /**
  * Payment Methods SDK demo: three card fields placed by this screen, among its own views,
@@ -28,21 +23,20 @@ class CardFormActivity : FlowActivity() {
 
     override val flowTitle = R.string.flow_card_form
 
-    private lateinit var fields: LinearLayout
+    private lateinit var number: CardFieldView
+    private lateinit var expiry: CardFieldView
+    private lateinit var cvc: CardFieldView
     private lateinit var save: MaterialButton
 
     private var cardForm: CardForm? = null
 
     override fun onFlowCreated() {
         content.sectionHeader(getString(R.string.card_form_title))
-        fields = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-        content.addView(MaterialCardView(this).apply { addView(fields) }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-        ).apply { marginStart = dp(16); marginEnd = dp(16) })
+        val card = LayoutInflater.from(this).inflate(R.layout.view_card_form, content, false)
+        content.addView(card)
+        number = card.findViewById(R.id.card_number)
+        expiry = card.findViewById(R.id.card_expiry)
+        cvc = card.findViewById(R.id.card_cvc)
 
         save = primaryButton(getString(R.string.card_form_save)) { tokenize() }
         createSession()
@@ -52,8 +46,13 @@ class CardFormActivity : FlowActivity() {
         task(onError = ::createSession) {
             val credentials = server.createPaymentMethodSession()
             show(
-                hyperswitch(credentials.publishableKey, profileId = null)
-                    .initPaymentMethodSession(PaymentMethodSessionConfiguration(credentials.sdkAuthorization))
+                Hyperswitch
+                    .init(this, HyperswitchConfiguration(publishableKey = credentials.publishableKey, environment = HyperswitchEnvironment.SANDBOX))
+                    .initPaymentMethodSession(
+                        PaymentMethodSessionConfiguration(
+                            vaultDetails = VaultDetails.Hyperswitch(credentials.sdkAuthorization, HyperswitchEnvironment.SANDBOX),
+                        )
+                    )
                     .createCardForm()
             )
         }
@@ -63,38 +62,10 @@ class CardFormActivity : FlowActivity() {
         cardForm?.close()
         cardForm = form
 
-        val number = form.cardNumberField(CardFieldOptions(placeholder = getString(R.string.card_form_number)))
-        val expiry = form.cardExpiryField()
-        val cvc = form.cardCvcField()
-
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(expiry, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-            addView(cvc, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
-        }
-
-        /* The labels are this screen's own views, between the SDK's fields. */
-        fields.removeAllViews()
-        listOf(number, note(), row).forEach {
-            fields.addView(it, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(12) })
-        }
+        form.bind(number, expiry, cvc)
 
         form.onError = { showError(it.message, ::createSession) }
         form.onChange = { state -> save.isEnabled = state.isComplete && state.isValid }
-    }
-
-    private fun note(): TextView = MaterialTextView(this).apply {
-        text = getString(R.string.card_form_note)
-        TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Demo_BodySmall)
-        val color = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
-        setTextColor(color)
-        gravity = Gravity.CENTER_VERTICAL
-        compoundDrawablePadding = dp(8)
-        setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_lock, 0, 0, 0)
-        TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(color))
     }
 
     private fun tokenize() {

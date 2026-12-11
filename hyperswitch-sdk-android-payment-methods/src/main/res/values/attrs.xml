@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="CardFieldView">
+        <attr name="elementType" format="enum">
+            <enum name="cardNumber" value="0" />
+            <enum name="cardExpiry" value="1" />
+            <enum name="cardCvc" value="2" />
+            <enum name="cardholderName" value="3" />
+        </attr>
+        <attr name="placeholder" format="string" />
+        <attr name="label" format="string" />
+        <attr name="fieldLabelBehavior" format="enum">
+            <enum name="above" value="0" />
+            <enum name="floating" value="1" />
+            <enum name="never" value="2" />
+        </attr>
+        <attr name="errorDisplay" format="enum">
+            <enum name="none" value="0" />
+            <enum name="colorOnly" value="1" />
+            <enum name="inline" value="2" />
+        </attr>
+        <attr name="unstyled" format="boolean" />
+        <attr name="cvcIcon" format="string" />
+    </declare-styleable>
+</resources>

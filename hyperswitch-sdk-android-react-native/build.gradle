@@ -1,0 +1,61 @@
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+
+ext.set("react.internal.libraryModeAppModule", "true")
+
+apply plugin: "com.facebook.react"
+
+group = "io.hyperswitch"
+version = sdkVersion
+
+react {
+    debuggableVariants = ["debug", "release"]
+    autolinkLibrariesWithApp()
+}
+
+def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
+
+android {
+    namespace 'io.hyperswitch.reactnative'
+    compileSdk rootProject.ext.compileSdkVersion
+    ndkVersion rootProject.ext.ndkVersion
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+        buildConfigField "String", "VERSION_NAME", "\"${sdkVersion}\""
+        consumerProguardFiles "consumer-rules.pro"
+    }
+    sourceSets {
+        // HostEnvironment for the native SDK. Hosts that compile src/main themselves (the React
+        // Native wrapper) bring their own copy instead of this directory.
+        main.kotlin.srcDir "src/sdkHost/kotlin"
+    }
+    buildTypes {
+        buildTypes.all { buildType ->
+            if (!['debug', 'release'].contains(buildType.name)) {
+                buildType.matchingFallbacks = ['debug', 'release']
+            }
+        }
+    }
+}
+
+tasks.matching { it.name.startsWith("bundle") && it.name.endsWith("Aar") }.configureEach {
+    exclude "**/libc++_shared.so"
+    exclude "**/libfbjni.so"
+    exclude "**/libjsi.so"
+    exclude "**/libreactnative.so"
+    exclude "**/libhermes.so"
+    exclude "**/libhermestooling.so"
+}
+
+dependencies {
+    api("com.facebook.react:react-android")
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation jscFlavor
+    }
+    implementation project(':hyperswitch-sdk-android-logger')
+    implementation libs.androidx.annotation
+    implementation libs.kotlin.coroutines
+}

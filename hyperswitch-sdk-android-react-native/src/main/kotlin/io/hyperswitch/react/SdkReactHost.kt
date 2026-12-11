@@ -1,6 +1,7 @@
 package io.hyperswitch.react
 
 import android.app.Application
+import androidx.annotation.RestrictTo
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.JSBundleLoader
@@ -13,7 +14,8 @@ import com.facebook.react.runtime.ReactHostImpl
 import com.facebook.react.runtime.hermes.HermesInstance
 
 /** The React hosts the SDK runs. Each is its own realm, over its own entry file and bundle. */
-internal enum class SdkHost(val jsMainModulePath: String, val bundleAssetName: String) {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+enum class SdkHost(val jsMainModulePath: String, val bundleAssetName: String) {
     PAYMENTS("index.payments", "hyperswitch.payments.bundle"),
     PAYMENT_METHODS("index.pm", "hyperswitch.pm.bundle"),
     PAYMENT_METHOD_MANAGEMENT("index.pmm", "hyperswitch.pmm.bundle"),
@@ -24,8 +26,9 @@ internal enum class SdkHost(val jsMainModulePath: String, val bundleAssetName: S
  * the process the SDK runs in (packages, bundle source, dev support) comes from
  * [HostEnvironment]; [sdkPackage] is the SDK's own package for this host.
  */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 @OptIn(UnstableReactNativeAPI::class)
-internal fun createSdkReactHost(
+fun createSdkReactHost(
     application: Application,
     host: SdkHost,
     sdkPackage: ReactPackage,
