@@ -30,6 +30,17 @@ android {
 
         }
     }
+
+    packagingOptions {
+        jniLibs {
+            pickFirsts += [
+                "**/libc++_shared.so",
+                "**/libfbjni.so",
+                "**/libjsi.so",
+                "**/libreactnative.so",
+            ]
+        }
+    }
 }
 
 dependencies {

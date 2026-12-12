@@ -37,15 +37,18 @@ android {
             }
         }
     }
-}
-
-tasks.matching { it.name.startsWith("bundle") && it.name.endsWith("Aar") }.configureEach {
-    exclude "**/libc++_shared.so"
-    exclude "**/libfbjni.so"
-    exclude "**/libjsi.so"
-    exclude "**/libreactnative.so"
-    exclude "**/libhermes.so"
-    exclude "**/libhermestooling.so"
+    packagingOptions {
+        jniLibs {
+            excludes += [
+                "**/libc++_shared.so",
+                "**/libfbjni.so",
+                "**/libjsi.so",
+                "**/libreactnative.so",
+                "**/libhermes.so",
+                "**/libhermestooling.so",
+            ]
+        }
+    }
 }
 
 dependencies {

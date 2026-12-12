@@ -11,10 +11,6 @@ MAVEN_CENTRAL_BASE_URL="https://repo1.maven.org/maven2"
 SONATYPE_UPLOAD_URL="https://central.sonatype.com/api/v1/publisher/upload?publishingType=USER_MANAGED"
 BUNDLE_NAME="hyperswitch-sdk-bundle.zip"
 GRADLE_PLUGIN="hyperswitch-gradle-plugin"
-GRADLE_PLUGIN_MARKERS=(
-    "plugin/io.hyperswitch.plugin.gradle.plugin"
-    "settings/plugin/io.hyperswitch.settings.plugin.gradle.plugin"
-)
 SIZE_WARNING_PERCENT=20
 
 INTERACTIVE=true
@@ -164,14 +160,7 @@ choose_libraries() {
 }
 
 library_paths() {
-    local library="$1" marker
-    echo "$GROUP_PATH/$library"
-    if [ "$library" = "$GRADLE_PLUGIN" ]; then
-        for marker in "${GRADLE_PLUGIN_MARKERS[@]}"; do
-            [ -d "$GROUP_DIR/$marker" ] || fail "Plugin marker $GROUP_PATH/$marker was not published."
-            echo "$GROUP_PATH/$marker"
-        done
-    fi
+    echo "$GROUP_PATH/$1"
 }
 
 format_size() {

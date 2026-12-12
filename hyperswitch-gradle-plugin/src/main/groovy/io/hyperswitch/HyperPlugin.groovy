@@ -70,6 +70,17 @@ class HyperPlugin implements Plugin<Project> {
                                 "      • Add `maven { url 'https://maven.juspay.in/hyper-sdk' }`\n")
             }
 
+            try {
+                project.android.packagingOptions.jniLibs.pickFirsts.addAll([
+                        "**/libc++_shared.so",
+                        "**/libfbjni.so",
+                        "**/libjsi.so",
+                        "**/libreactnative.so",
+                ])
+            } catch (ignored) {
+                project.logger.warn("Failed to configure Hyperswitch native library packaging")
+            }
+
             project.afterEvaluate {
                 String sdkVersionToUse = extension.sdkVersion ?: getVersionFromGradleProperties(project, 'sdkVersion') ?: getVersionFromResources('sdkVersion') ?: FALLBACK_SDK_VERSION
                 project.dependencies {
