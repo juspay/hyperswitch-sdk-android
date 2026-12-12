@@ -1,6 +1,5 @@
 package io.hyperswitch.webview.utils;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.graphics.Rect;
@@ -11,7 +10,6 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
-import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -247,8 +245,6 @@ public class HSWebView extends WebView {
         if (trustedOrigins.add(origin) && messagingEnabled) {
             registerBridge();
         }
-        // The host app is about to load url: the fallback bridge must be in place before that load.
-        updateFallbackBridgeForTopLevelUrl(url);
     }
 
     @MainThread
@@ -259,8 +255,8 @@ public class HSWebView extends WebView {
 
     /**
      * Whether messaging uses the origin-restricted WebMessageListener. When false, a WebView with
-     * messaging enabled uses the addJavascriptInterface fallback bridge; consumers report that
-     * through their own logger, together with {@link #webViewProvider}.
+     * messaging enabled has no bridge at all; consumers report that through their own logger,
+     * together with {@link #webViewProvider}.
      */
     public static boolean isWebMessageListenerSupported() {
         return WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER);
@@ -273,19 +269,12 @@ public class HSWebView extends WebView {
     }
 
     /*
-     * Preferred bridge: a WebMessageListener restricted to trustedOrigins; the engine reports the
-     * real caller origin. WebViews without WEB_MESSAGE_LISTENER use the addJavascriptInterface
-     * fallback instead, which is attached only while the main frame is on a trusted origin and
-     * checks getUrl() per message. Residual risk on that path: a cross-origin iframe inside a
-     * trusted page can still call it, since getUrl() is the top-level URL.
+     * The only bridge: a WebMessageListener restricted to trustedOrigins; the engine reports the
+     * real caller origin.
      */
     private void registerBridge() {
         unregisterBridge();
-        if (trustedOrigins.isEmpty()) {
-            return;
-        }
-        if (!isWebMessageListenerSupported()) {
-            updateFallbackBridgeForTopLevelUrl(getUrl());
+        if (trustedOrigins.isEmpty() || !isWebMessageListenerSupported()) {
             return;
         }
         bridgeListener = (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
@@ -302,53 +291,6 @@ public class HSWebView extends WebView {
         if (bridgeListener != null) {
             WebViewCompat.removeWebMessageListener(this, JAVASCRIPT_INTERFACE);
             bridgeListener = null;
-        }
-        setFallbackBridgeAttached(false);
-    }
-
-    /*
-     * Fallback path only: attaches the interface when the top-level page's url (not an iframe's)
-     * is trusted, removes it otherwise; a no-op with WEB_MESSAGE_LISTENER or messaging off. Android applies
-     * add/removeJavascriptInterface from the next page load, so this runs before each load
-     * (addTrustedOrigin, HSWebViewClient.onPageStarted); the per-message getUrl() check in
-     * HSWebViewBridge covers the window until the change takes effect.
-     */
-    @MainThread
-    void updateFallbackBridgeForTopLevelUrl(@Nullable String url) {
-        if (!messagingEnabled || isWebMessageListenerSupported()) {
-            return;
-        }
-        setFallbackBridgeAttached(isTrustedOrigin(url));
-    }
-
-    @SuppressLint({"AddJavascriptInterface", "JavascriptInterface"})
-    private void setFallbackBridgeAttached(boolean attached) {
-        if (attached == fallbackBridgeAttached) {
-            return;
-        }
-        fallbackBridgeAttached = attached;
-        if (attached) {
-            addJavascriptInterface(fallbackBridge, JAVASCRIPT_INTERFACE);
-        } else {
-            removeJavascriptInterface(JAVASCRIPT_INTERFACE);
-        }
-    }
-
-    // One instance: a loaded page keeps the object it got, so re-attaching must not replace it.
-    private final HSWebViewBridge fallbackBridge = new HSWebViewBridge();
-    private boolean fallbackBridgeAttached = false;
-
-    private class HSWebViewBridge {
-        /** Called by page JavaScript as window.HSAndroidInterface.postMessage, on a JavaBridge thread. */
-        @JavascriptInterface
-        public void postMessage(String message) {
-            // getUrl() and the trust set are main-thread only.
-            post(() -> {
-                String url = getUrl();
-                if (fallbackBridgeAttached && isTrustedOrigin(url)) {
-                    onMessage(message, url);
-                }
-            });
         }
     }
 
