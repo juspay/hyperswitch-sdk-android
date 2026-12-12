@@ -1,19 +1,18 @@
 package io.hyperswitch.lite
 
-import android.app.Activity
 import android.app.Fragment
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import io.hyperswitch.payments.GooglePayCallbackManager
 import io.hyperswitch.paymentsession.PaymentSheetCallbackManager
 import io.hyperswitch.webview.utils.Arguments
 import io.hyperswitch.webview.utils.Callback
 import io.hyperswitch.webview.utils.HSWebViewManagerImpl
+import io.hyperswitch.webview.utils.HSWebViewUtils
 import io.hyperswitch.webview.utils.HSWebViewWrapper
 import io.hyperswitch.webview.utils.ReadableArray
 import org.json.JSONObject
@@ -378,8 +377,8 @@ open class WebViewFragment : Fragment() {
      * @param requestBody The request body to send.
      */
     fun setRequestBody(requestBody: String) {
-        val jsCode =
-            """window.postMessage('{"initialProps":$requestBody}', '*');""".trimIndent()
+        val message = HSWebViewUtils.jsonForScript(JSONObject.quote("{\"initialProps\":$requestBody}"))
+        val jsCode = "window.postMessage($message, window.location.origin);"
 
         val args = Arguments.createArray()
         args.pushString(jsCode)
@@ -412,8 +411,9 @@ open class WebViewFragment : Fragment() {
      */
     private fun sendResultToWebView(result: Map<String, Any?>) {
         try {
+            val googlePayData = HSWebViewUtils.jsonForScript(JSONObject(result).toString())
             val javascriptFunction =
-                """window.postMessage(JSON.stringify({"googlePayData":  ${JSONObject(result)}}), '*');""".trimIndent()
+                "window.postMessage(JSON.stringify({\"googlePayData\": $googlePayData}), window.location.origin);"
 
             val args = Arguments.createArray()
             args.pushString(javascriptFunction)
@@ -422,67 +422,4 @@ open class WebViewFragment : Fragment() {
             Log.e("sendResultToWebView", "Error sending result to WebView", e)
         }
     }
-
-    /**
-     * Inner class to define a JavaScript interface for the WebView.
-     *
-     * This interface provides methods that can be called from JavaScript
-     * code running in the WebView.
-     *
-     * @param context The Activity context.
-     */
-    open class WebAppInterface(
-        val context: Activity,
-        val webFragment: Fragment,
-        val webView: WebView,
-        val bundleUrl: String,
-    ) {
-        @JavascriptInterface
-        fun exitPaymentSheet(data: String) {
-            PaymentSheetCallbackManager.executeCallback(data)
-            context.runOnUiThread {
-                webView.loadUrl(bundleUrl)
-            }
-            context.fragmentManager
-                .beginTransaction()
-                .detach(webFragment)
-                .commit()
-        }
-
-        @JavascriptInterface
-        fun launchGPay(data: String) {
-            GooglePayCallbackManager.setCallback(
-                context,
-                data,
-                ::sendResultToWebView,
-            )
-        }
-
-        private fun sendResultToWebView(result: Map<String, Any?>) {
-            try {
-                val javascriptFunction =
-                    """window.postMessage(JSON.stringify({"googlePayData":  ${JSONObject(result)}}), '*');""".trimIndent()
-                context.runOnUiThread {
-                    webView.evaluateJavascript(javascriptFunction, null)
-                }
-            } catch (e: Exception) {
-                Log.e("sendResultToWebView", "Error sending result to WebView", e)
-            }
-        }
-
-        @JavascriptInterface
-        fun sdkInitialised(data: String) {
-            /* activity.runOnUiThread {
-                val jsCode = """window.postMessage('{"initialProps":$requestBody}', '*');""".trimIndent()
-                mainWebView.evaluateJavascript(jsCode, null)
-            } */
-        }
-    }
-
-    class WebAppInterfaceWithoutScanCard(
-        context: Activity,
-        webFragment: Fragment,
-        webView: WebView,
-        bundleUrl: String,
-    ) : WebAppInterface(context, webFragment = webFragment, webView = webView, bundleUrl = bundleUrl)
 }

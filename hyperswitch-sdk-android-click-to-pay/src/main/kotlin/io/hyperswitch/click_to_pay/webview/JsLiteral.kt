@@ -1,11 +1,17 @@
 package io.hyperswitch.click_to_pay.webview
 
+import android.text.TextUtils
+import io.hyperswitch.webview.utils.HSWebViewUtils
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 
 internal fun js(value: String?): String = if (value == null) "null" else JSONObject.quote(value)
+
+internal fun htmlAttr(value: String): String = TextUtils.htmlEncode(value)
+
+internal fun httpsUrlOrNull(value: String?): String? = value?.takeIf { HSWebViewUtils.validateHttpsUrl(it) }
 
 internal fun jsJson(raw: String?): String {
     if (raw == null) return "null"

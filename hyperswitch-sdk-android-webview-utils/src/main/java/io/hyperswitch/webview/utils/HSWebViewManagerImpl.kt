@@ -445,19 +445,12 @@ class HSWebViewManagerImpl(
                 if (baseUrl != null) {
                     view.addTrustedOrigin(baseUrl)
                 }
-                /*
-                 * Fallback bridge only: with a null historyUrl, getUrl() and onPageStarted report
-                 * about:blank, so the fallback would treat this trusted page as untrusted and drop
-                 * its messages. Report baseUrl there instead; the listener path stays unchanged.
-                 */
-                val historyUrl =
-                    if (baseUrl != null && !HSWebView.isWebMessageListenerSupported() && view.isTrustedOrigin(baseUrl)) baseUrl else null
                 view.loadDataWithBaseURL(
                     baseUrl,
                     html!!,
                     HTML_MIME_TYPE,
                     HTML_ENCODING,
-                    historyUrl,
+                    null,
                 )
                 return
             }

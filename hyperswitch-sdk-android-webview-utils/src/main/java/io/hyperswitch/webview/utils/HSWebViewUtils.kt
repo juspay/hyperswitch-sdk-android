@@ -1,9 +1,11 @@
 package io.hyperswitch.webview.utils
 
+import androidx.annotation.RestrictTo
 import java.net.URI
 import java.util.Locale
 
-internal object HSWebViewUtils {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+object HSWebViewUtils {
     /** Normalised `scheme://host[:port]` for https URLs without user info; null for anything else. */
     @JvmStatic
     fun httpsOrigin(value: String?): String? {
