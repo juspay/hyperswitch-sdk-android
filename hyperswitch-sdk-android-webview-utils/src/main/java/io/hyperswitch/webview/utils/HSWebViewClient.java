@@ -4,7 +4,6 @@ import android.annotation.TargetApi;
 import android.graphics.Bitmap;
 import android.net.http.SslError;
 import android.os.Build;
-import android.os.SystemClock;
 import android.util.Log;
 import android.webkit.HttpAuthHandler;
 import android.webkit.RenderProcessGoneDetail;
@@ -16,14 +15,12 @@ import android.webkit.WebViewClient;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
-import androidx.core.util.Pair;
 
 import android.webkit.CookieManager;
 import android.webkit.CookieSyncManager;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
 
 public class HSWebViewClient extends WebViewClient {
     private static String TAG = "HSWebViewClient";
@@ -100,48 +97,15 @@ public class HSWebViewClient extends WebViewClient {
 
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, String url) {
-        final HSWebView hSWebView = (HSWebView) view;
-        final boolean isJsDebugging = true;//HSWebView.getApplicationContext().getJavaScriptContextHolder().get() == 0;
-
-        if (!isJsDebugging /*&& hSWebView.mMessagingJSModule != null*/) {
-            final Pair<Double, AtomicReference<HSWebViewModuleImpl.ShouldOverrideUrlLoadingLock.ShouldOverrideCallbackState>> lock = HSWebViewModuleImpl.shouldOverrideUrlLoadingLock.getNewLock();
-            final double lockIdentifier = lock.first;
-            final AtomicReference<HSWebViewModuleImpl.ShouldOverrideUrlLoadingLock.ShouldOverrideCallbackState> lockObject = lock.second;
-
-            final WritableMap event = createWebViewEvent(view, url);
-            event.putDouble("lockIdentifier", lockIdentifier);
-            hSWebView.dispatchDirectShouldStartLoadWithRequest(event);
-
-            try {
-                assert lockObject != null;
-                synchronized (lockObject) {
-                    final long startTime = SystemClock.elapsedRealtime();
-                    while (lockObject.get() == HSWebViewModuleImpl.ShouldOverrideUrlLoadingLock.ShouldOverrideCallbackState.UNDECIDED) {
-                        if (SystemClock.elapsedRealtime() - startTime > SHOULD_OVERRIDE_URL_LOADING_TIMEOUT) {
-                            Log.w(TAG, "Did not receive response to shouldOverrideUrlLoading in time, defaulting to allow loading.");
-                            HSWebViewModuleImpl.shouldOverrideUrlLoadingLock.removeLock(lockIdentifier);
-                            return false;
-                        }
-                        lockObject.wait(SHOULD_OVERRIDE_URL_LOADING_TIMEOUT);
-                    }
-                }
-            } catch (InterruptedException e) {
-                Log.e(TAG, "shouldOverrideUrlLoading was interrupted while waiting for result.", e);
-                HSWebViewModuleImpl.shouldOverrideUrlLoadingLock.removeLock(lockIdentifier);
-                return false;
-            }
-
-            final boolean shouldOverride = lockObject.get() == HSWebViewModuleImpl.ShouldOverrideUrlLoadingLock.ShouldOverrideCallbackState.SHOULD_OVERRIDE;
-            HSWebViewModuleImpl.shouldOverrideUrlLoadingLock.removeLock(lockIdentifier);
-
-            return shouldOverride;
-        } else {
-            Log.w(TAG, "Couldn't use blocking synchronous call for onShouldStartLoadWithRequest due to debugging or missing Catalyst instance, falling back to old event-and-load.");
-            progressChangedFilter.setWaitingForCommandLoadUrl(true);
-
-            ((HSWebView) view).dispatchEvent(createWebViewEvent(view, url));
-            return false;
+        // Only https (and about:blank) may load; javascript:, file:, intent:, http: and custom
+        // schemes are refused, so a page in the sheet cannot drive it off to anything else.
+        if (!HSWebViewUtils.isAllowedNavigationUrl(url)) {
+            Log.w(TAG, "Blocked navigation to a disallowed URL scheme.");
+            return true;
         }
+        progressChangedFilter.setWaitingForCommandLoadUrl(true);
+        ((HSWebView) view).dispatchEvent(createWebViewEvent(view, url));
+        return false;
     }
 
     @TargetApi(Build.VERSION_CODES.N)

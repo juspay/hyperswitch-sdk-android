@@ -70,14 +70,12 @@ class HSWebViewManagerImpl(
     fun createViewInstance(webView: HSWebView): HSWebViewWrapper = createViewInstance(webView, defaultWebViewClient())
 
     private fun defaultWebViewClient(): HSWebViewClient = object : HSWebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            // Load all URLs in the same WebView, don't open externally
-            view.loadUrl(request.url.toString())
-            return true
-        }
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+            shouldOverrideUrlLoading(view, request.url.toString())
 
+        // Allowed URLs load in the same WebView, never externally; anything else is dropped.
         override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-            view.loadUrl(url)
+            if (HSWebViewUtils.isAllowedNavigationUrl(url)) view.loadUrl(url)
             return true
         }
     }

@@ -182,7 +182,7 @@ public class HSWebChromeClient extends WebChromeClient /*implements LifecycleEve
     }
 
     private static boolean isAllowedPopupUrl(String url) {
-        return url != null && ("about:blank".equals(url) || "https".equalsIgnoreCase(Uri.parse(url).getScheme()));
+        return HSWebViewUtils.isAllowedNavigationUrl(url);
     }
 
     @Override
