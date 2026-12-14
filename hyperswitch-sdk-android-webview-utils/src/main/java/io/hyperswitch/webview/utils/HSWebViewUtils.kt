@@ -6,6 +6,18 @@ import java.util.Locale
 
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
 object HSWebViewUtils {
+    /**
+     * Whether a WebView (main frame or popup) may navigate to [url]: https, or `about:blank`.
+     * Everything else (`javascript:`, `file:`, `intent:`, `http:`, custom app schemes) is refused.
+     */
+    @JvmStatic
+    fun isAllowedNavigationUrl(url: String?): Boolean {
+        if (url == null) return false
+        if (url == "about:blank") return true
+        // Scheme prefix only: WebView hands over URLs java.net.URI would reject (e.g. unencoded `|`).
+        return url.regionMatches(0, "https://", 0, 8, ignoreCase = true)
+    }
+
     /** Normalised `scheme://host[:port]` for https URLs without user info; null for anything else. */
     @JvmStatic
     fun httpsOrigin(value: String?): String? {
