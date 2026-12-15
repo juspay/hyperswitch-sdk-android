@@ -14,6 +14,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.textview.MaterialTextView
 import io.hyperswitch.demoapp.R
+import io.hyperswitch.demoapp.buildCvcConfiguration
 import io.hyperswitch.demoapp.core.FlowActivity
 import io.hyperswitch.demoapp.core.OrderSummary
 import io.hyperswitch.demoapp.core.PaymentIntent
@@ -22,6 +23,8 @@ import io.hyperswitch.demoapp.core.dp
 import io.hyperswitch.demoapp.core.row
 import io.hyperswitch.demoapp.core.rowGroup
 import io.hyperswitch.demoapp.core.sectionHeader
+import io.hyperswitch.demoapp.logLifecycleEvent
+import io.hyperswitch.demoapp.logPaymentEvent
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsession.PMError
 import io.hyperswitch.paymentsession.PaymentMethod
@@ -73,7 +76,12 @@ class HeadlessActivity : FlowActivity() {
             text = getString(R.string.headless_cvc)
             updatePadding(left = dp(16), right = dp(16))
         }
-        cvcWidget = CVCWidget(this)
+        cvcWidget = CVCWidget(this).apply {
+            onChange(::logPaymentEvent)
+            onReady { logLifecycleEvent("cvc widget", "ready") }
+            onFocus { logLifecycleEvent("cvc widget", "focus") }
+            onBlur { logLifecycleEvent("cvc widget", "blur") }
+        }
         card.addView(cvcLabel)
         card.addView(FrameLayout(this).apply {
             updatePadding(left = dp(16), right = dp(16), bottom = dp(16))
@@ -128,7 +136,7 @@ class HeadlessActivity : FlowActivity() {
             val session = hyperswitch(created.publishableKey, created.profileId)
                 .elements(PaymentSessionConfiguration(created.sdkAuthorization))
             elements = session
-            cvcBound = session.bind(cvcWidget)
+            cvcBound = session.bind(cvcWidget, buildCvcConfiguration())
             handler = session.getPaymentSession().getCustomerSavedPaymentMethods()
             intent = created
             summary.show(created)

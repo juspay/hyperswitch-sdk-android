@@ -2,7 +2,7 @@ package io.hyperswitch.sdk
 
 import android.app.Activity
 import androidx.annotation.RestrictTo
-import io.hyperswitch.PaymentEventSubscriptionBuilder
+import io.hyperswitch.PaymentEventListener
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.paymentsession.PaymentSessionLauncher
 import io.hyperswitch.paymentsheet.PaymentResult
@@ -46,7 +46,7 @@ interface PaymentSessionRuntime {
     /** Pass-through both ways: a raw configuration map in, and the bundle's raw result JSON out. */
     fun presentPaymentSheetRaw(
         configurationMap: Map<String, Any?>,
-        subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)?,
+        onChange: PaymentEventListener?,
         resultCallback: (String) -> Unit,
     )
 

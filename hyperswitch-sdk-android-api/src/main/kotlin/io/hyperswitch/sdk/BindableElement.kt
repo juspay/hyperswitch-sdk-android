@@ -1,7 +1,6 @@
 package io.hyperswitch.sdk
 
 import androidx.annotation.RestrictTo
-import io.hyperswitch.PaymentEventListener
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.paymentsheet.PaymentRequestData
 import io.hyperswitch.paymentsheet.PaymentResult
@@ -23,10 +22,6 @@ interface BindableElement {
 
     /** A raw configuration map (mirrors the presentPaymentSheet overload). */
     fun setConfiguration(configurationMap: Map<String, Any?>)
-
-    fun setSubscribedEvents(events: List<String>)
-
-    fun setOnEventCallback(listener: PaymentEventListener)
 
     fun setSdkAuthorization(sdkAuthorization: String)
 

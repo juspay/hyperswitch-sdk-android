@@ -2,7 +2,7 @@ package io.hyperswitch.sdk
 
 import android.app.Activity
 import androidx.annotation.RestrictTo
-import io.hyperswitch.PaymentEventSubscriptionBuilder
+import io.hyperswitch.PaymentEventListener
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsession.PaymentSessionHandler
@@ -47,25 +47,47 @@ class PaymentSession internal constructor(
     @JvmSynthetic
     suspend fun presentPaymentSheet(
         configuration: PaymentSheet.Configuration,
-        subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null
     ): PaymentResult {
         return suspendCancellableCoroutine { continuation ->
-            paymentSessionLauncher.presentPaymentSheet(configuration, subscribe) { result ->
+            paymentSessionLauncher.presentPaymentSheet(configuration) { result ->
                 continuation.resume(result)
             }
         }
     }
 
-    fun presentPaymentSheet(subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null, resultCallback: (PaymentResult) -> Unit) {
-        paymentSessionLauncher.presentPaymentSheet(configuration = null, subscribe, resultCallback)
+    fun presentPaymentSheet(resultCallback: (PaymentResult) -> Unit) {
+        paymentSessionLauncher.presentPaymentSheet(configuration = null, resultCallback)
     }
 
     fun presentPaymentSheet(
         configuration: PaymentSheet.Configuration,
-        subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null,
         resultCallback: (PaymentResult) -> Unit
     ) {
-        paymentSessionLauncher.presentPaymentSheet(configuration, subscribe, resultCallback)
+        paymentSessionLauncher.presentPaymentSheet(configuration, resultCallback)
+    }
+
+    /**
+     * Presents the sheet; events listed in [PaymentSheet.Configuration.subscriptionEvents]
+     * are delivered to [onChange]. Pass it by name: `presentPaymentSheet(config, onChange = { ... }) { result -> }`.
+     */
+    @JvmSynthetic
+    suspend fun presentPaymentSheet(
+        configuration: PaymentSheet.Configuration,
+        onChange: PaymentEventListener,
+    ): PaymentResult {
+        return suspendCancellableCoroutine { continuation ->
+            paymentSessionLauncher.presentPaymentSheet(configuration, onChange) { result ->
+                continuation.resume(result)
+            }
+        }
+    }
+
+    fun presentPaymentSheet(
+        configuration: PaymentSheet.Configuration,
+        onChange: PaymentEventListener,
+        resultCallback: (PaymentResult) -> Unit
+    ) {
+        paymentSessionLauncher.presentPaymentSheet(configuration, onChange, resultCallback)
     }
 
     /** Commits the credentials a successful [updateIntent] moved to; the launcher moves the handler. */
@@ -118,25 +140,35 @@ class PaymentSession internal constructor(
 
     fun presentPaymentSheet(
         configurationMap: Map<String, Any?>,
-        subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null,
         resultCallback: (PaymentResult) -> Unit
     ) {
-        paymentSessionLauncher.presentPaymentSheet(configurationMap, subscribe, resultCallback)
+        paymentSessionLauncher.presentPaymentSheet(configurationMap, resultCallback)
+    }
+
+    /** Map-configured sheet; `configuration.subscriptionEvents` in the map selects the events for [onChange]. */
+    fun presentPaymentSheet(
+        configurationMap: Map<String, Any?>,
+        onChange: PaymentEventListener,
+        resultCallback: (PaymentResult) -> Unit
+    ) {
+        paymentSessionLauncher.presentPaymentSheet(configurationMap, onChange, resultCallback)
     }
 
     /** Pass-through both ways: a raw configuration map in, and the bundle's raw result JSON out. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     fun presentPaymentSheetRaw(
         configurationMap: Map<String, Any?>,
-        subscribe: (PaymentEventSubscriptionBuilder.() -> Unit)? = null,
+        onChange: PaymentEventListener? = null,
         resultCallback: (String) -> Unit
     ) {
         val launcher = runtime
         if (launcher == null) {
-            paymentSessionLauncher.presentPaymentSheet(configurationMap, subscribe) { resultCallback(it.toExitJson()) }
+            val onResult: (PaymentResult) -> Unit = { resultCallback(it.toExitJson()) }
+            if (onChange == null) paymentSessionLauncher.presentPaymentSheet(configurationMap, onResult)
+            else paymentSessionLauncher.presentPaymentSheet(configurationMap, onChange, onResult)
             return
         }
-        launcher.presentPaymentSheetRaw(configurationMap, subscribe, resultCallback)
+        launcher.presentPaymentSheetRaw(configurationMap, onChange, resultCallback)
     }
 
     @JvmSynthetic

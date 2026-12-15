@@ -14,6 +14,8 @@ import io.hyperswitch.demoapp.core.OrderSummary
 import io.hyperswitch.demoapp.core.PaymentIntent
 import io.hyperswitch.demoapp.core.dp
 import io.hyperswitch.demoapp.core.sectionHeader
+import io.hyperswitch.demoapp.logLifecycleEvent
+import io.hyperswitch.demoapp.logPaymentEvent
 import io.hyperswitch.model.ElementsUpdateResult
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.sdk.Elements
@@ -38,7 +40,13 @@ class PaymentWidgetActivity : FlowActivity() {
         summary = OrderSummary(content)
 
         content.sectionHeader(getString(R.string.widget_payment_element))
-        paymentElement = PaymentElement(this)
+        paymentElement = PaymentElement(this).apply {
+            // Events live on the view, so they outlast a reload's new binding.
+            onChange(::logPaymentEvent)
+            onReady { logLifecycleEvent("payment element", "ready") }
+            onFocus { logLifecycleEvent("payment element", "focus") }
+            onBlur { logLifecycleEvent("payment element", "blur") }
+        }
         content.addView(
             MaterialCardView(this, null, com.google.android.material.R.attr.materialCardViewOutlinedStyle).apply {
                 setCardBackgroundColor(

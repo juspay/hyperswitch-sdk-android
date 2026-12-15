@@ -4,6 +4,7 @@ import com.google.android.material.button.MaterialButton
 import io.hyperswitch.demoapp.R
 import io.hyperswitch.demoapp.buildDemoConfiguration
 import io.hyperswitch.demoapp.core.FlowActivity
+import io.hyperswitch.demoapp.logPaymentEvent
 import io.hyperswitch.demoapp.core.OrderSummary
 import io.hyperswitch.demoapp.core.PaymentIntent
 import io.hyperswitch.model.PaymentSessionConfiguration
@@ -51,7 +52,10 @@ class PaymentSheetActivity : FlowActivity() {
         pay.isEnabled = false
         task(showProgress = false) {
             try {
-                val result = current.presentPaymentSheet(buildDemoConfiguration(netceteraApiKey))
+                val result = current.presentPaymentSheet(
+                    buildDemoConfiguration(netceteraApiKey),
+                    onChange = ::logPaymentEvent,
+                )
                 showPaymentResult(result, intent?.amount, ::load)
             } finally {
                 pay.isEnabled = true

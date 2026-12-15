@@ -1,6 +1,11 @@
 package io.hyperswitch.demoapp
 
+import android.util.Log
 import androidx.core.graphics.toColorInt
+import io.hyperswitch.CvcWidgetEvents
+import io.hyperswitch.PaymentEvent
+import io.hyperswitch.PaymentEventData
+import io.hyperswitch.PaymentEvents
 import io.hyperswitch.paymentsheet.AddressDetails
 import io.hyperswitch.paymentsheet.PaymentSheet
 
@@ -195,4 +200,37 @@ fun buildDemoConfiguration(netceteraApiKey: String? = null): PaymentSheet.Config
         .paymentMethodLayout(buildPaymentMethodLayout())
         .showVersionInfo(true)
         .also { builder -> netceteraApiKey?.let { builder.netceteraSDKApiKey(it) } }
+        .subscriptionEvents(
+            listOf(
+                PaymentEvents.PaymentMethodChange,
+                PaymentEvents.CardDetailsChange,
+                PaymentEvents.FormStatusChange,
+                PaymentEvents.BillingDetailsChange,
+            )
+        )
         .build()
+
+/** CVC widget configuration: the widget only emits `cvcStatusChange`. */
+fun buildCvcConfiguration(): PaymentSheet.Configuration =
+    PaymentSheet.Configuration.Builder("Example, Inc.")
+        .subscriptionEvents(listOf(CvcWidgetEvents.CvcStatusChange))
+        .build()
+
+/** One `onChange` receives every subscribed event; match on its typed payload. */
+fun logPaymentEvent(event: PaymentEvent) {
+    val message = when (val payload = event.payload) {
+        is PaymentEventData.PaymentMethodChange -> "payment method: ${payload.paymentMethod}, saved: ${payload.isSavedPaymentMethod}"
+        is PaymentEventData.CardDetailsChange -> "card brand: ${payload.brand}"
+        is PaymentEventData.FormStatusChange -> "form status: ${payload.status}"
+        is PaymentEventData.BillingDetailsChange -> "billing country: ${payload.country}"
+        is PaymentEventData.CvcStatusChange -> "cvc complete: ${payload.cvcStatus.isCvcComplete}"
+    }
+    Log.d(DEMO_EVENTS_TAG, message)
+}
+
+/** Lifecycle events (`ready`, `focus`, `blur`) need no subscription and never reach `onChange`. */
+fun logLifecycleEvent(element: String, event: String) {
+    Log.d(DEMO_EVENTS_TAG, "$element $event")
+}
+
+private const val DEMO_EVENTS_TAG = "HyperswitchDemoEvents"

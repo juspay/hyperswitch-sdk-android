@@ -1,5 +1,6 @@
 package io.hyperswitch.paymentsession
 
+import androidx.annotation.RestrictTo
 import io.hyperswitch.paymentsheet.PaymentResult
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
@@ -21,7 +22,14 @@ object PaymentSheetCallbackManager {
 
     fun isFragmentPresentation(): Boolean = isFragment
 
+    /* Payment events of the Activity-fallback sheet, which has no fragment to hold a handler. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    @set:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    @Volatile
+    var paymentEvent: PaymentEventHandler? = null
+
     fun executeCallback(data: String): Boolean {
+        paymentEvent = null
         val jsonObject = JSONObject(data)
         val result = when (val status = jsonObject.getString("status")) {
             "cancelled" -> PaymentResult.Canceled(status)
