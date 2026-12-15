@@ -154,25 +154,26 @@ sealed class PaymentEventData() {
 
     /**
      * Address information event payload.
-     * Matches the canonical billingDetailsChange structure exactly.
+     * Matches the canonical billingDetailsChange structure exactly. A field the customer has not
+     * filled is an empty string.
      *
      * @property country    Country code
      * @property state      State/province
      * @property postalCode Postal/ZIP code
      */
     data class BillingDetailsChange(
-        val country: String?,
-        val state: String?,
-        val postalCode: String?,
+        val country: String,
+        val state: String,
+        val postalCode: String,
     ) : PaymentEventData() {
 
         companion object {
             fun fromMap(map: Map<String, Any?>): BillingDetailsChange {
                 val reader = PayloadReader(map)
                 return BillingDetailsChange(
-                    country = reader.nullableString("country"),
-                    state = reader.nullableString("state"),
-                    postalCode = reader.nullableString("postalCode"),
+                    country = reader.string("country"),
+                    state = reader.string("state"),
+                    postalCode = reader.string("postalCode"),
                 )
             }
         }
