@@ -6,6 +6,7 @@ import io.hyperswitch.click_to_pay.utils.ClickToPayModelParser.Companion.getOptJ
 import io.hyperswitch.click_to_pay.utils.ClickToPayModelParser.Companion.parseJSONObject
 import io.hyperswitch.click_to_pay.webview.DCTPWebview
 import io.hyperswitch.click_to_pay.webview.UCTPWebview
+import io.hyperswitch.click_to_pay.webview.js
 import io.hyperswitch.logs.CrashHandler
 import io.hyperswitch.logs.EventName
 import io.hyperswitch.logs.HSLog
@@ -175,7 +176,7 @@ class DefaultClickToPaySessionLauncher(
         }
         val requestId = UUID.randomUUID().toString()
         val jsCode =
-            "(async function(){ try {let authenticationSession=window.hyperInstance.initAuthenticationSession({clientSecret:'$clientSecret',profileId:'$profileId',authenticationId:'$authenticationId',merchantId:'$merchantId'}); window.ClickToPaySession = await authenticationSession?.getActiveClickToPaySession();const data=window.ClickToPaySession.error?window.ClickToPaySession:{success:true};window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:data}));}catch(error){window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:{error:{type:'getActiveClickToPaySessionError',message:error.message}}}))}})();"
+            "(async function(){ try {let authenticationSession=window.hyperInstance.initAuthenticationSession({clientSecret:${js(clientSecret)},profileId:${js(profileId)},authenticationId:${js(authenticationId)},merchantId:${js(merchantId)}}); window.ClickToPaySession = await authenticationSession?.getActiveClickToPaySession();const data=window.ClickToPaySession.error?window.ClickToPaySession:{success:true};window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:data}));}catch(error){window.HSAndroidInterface.postMessage(JSON.stringify({requestId:'$requestId',data:{error:{type:'getActiveClickToPaySessionError',message:error.message}}}))}})();"
 
         val responseJson = uctpWebview.evaluateJavascriptOnMainThread(requestId, jsCode)
 

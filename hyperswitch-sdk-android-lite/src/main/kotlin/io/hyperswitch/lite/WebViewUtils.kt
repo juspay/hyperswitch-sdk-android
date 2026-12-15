@@ -3,9 +3,12 @@ package io.hyperswitch.lite
 import android.app.Activity
 import androidx.core.view.WindowCompat
 import io.hyperswitch.paymentsession.LaunchOptions
+import io.hyperswitch.paymentsession.PaymentSheetCallbackManager
 import io.hyperswitch.paymentsession.PresentationInterface
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsheet.PaymentSheet
+import io.hyperswitch.webview.utils.HSWebView
+import org.json.JSONObject
 
 /**
  * A utility class for managing a WebViewFragment for presenting payment sheets.
@@ -46,6 +49,7 @@ class WebViewUtils(
         sessionConfig: PaymentSessionConfiguration?,
         configuration: PaymentSheet.Configuration?,
     ): Boolean {
+        if (reportUnsupportedWebView()) return false
         WindowCompat.setDecorFitsSystemWindows(activity.window, false)
         val transaction = activity.fragmentManager.beginTransaction()
         transaction.attach(webFragment).commit()
@@ -65,9 +69,22 @@ class WebViewUtils(
      * @param configurationMap The configuration map forthe payment sheet.
      */
     override fun presentSheet(configurationMap: Map<String, Any?>): Boolean {
+        if (reportUnsupportedWebView()) return false
         webFragment.setRequestBody(launchOptions.getJson(configurationMap).toString())
         val transaction = activity.fragmentManager.beginTransaction()
         transaction.attach(webFragment).commit()
+        return true
+    }
+
+    private fun reportUnsupportedWebView(): Boolean {
+        if (HSWebView.isWebMessageListenerSupported()) return false
+        PaymentSheetCallbackManager.executeCallback(
+            JSONObject()
+                .put("status", "failed")
+                .put("code", "WEBVIEW_UNSUPPORTED")
+                .put("message", "The payment sheet needs a WebView with WEB_MESSAGE_LISTENER. Update Android System WebView.")
+                .toString()
+        )
         return true
     }
 }

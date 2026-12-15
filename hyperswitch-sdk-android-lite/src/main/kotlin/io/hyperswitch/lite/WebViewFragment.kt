@@ -1,32 +1,23 @@
 package io.hyperswitch.lite
 
-import android.app.Activity
 import android.app.Fragment
 import android.os.Bundle
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import io.hyperswitch.payments.GooglePayCallbackManager
 import io.hyperswitch.paymentsession.PaymentSheetCallbackManager
 import io.hyperswitch.webview.utils.Arguments
 import io.hyperswitch.webview.utils.Callback
 import io.hyperswitch.webview.utils.HSWebViewManagerImpl
+import io.hyperswitch.webview.utils.HSWebViewUtils
 import io.hyperswitch.webview.utils.HSWebViewWrapper
 import io.hyperswitch.webview.utils.ReadableArray
 import org.json.JSONObject
 
 open class WebViewFragment : Fragment() {
-    private fun isScanCardAvailable(): Boolean =
-        try {
-            Class.forName("io.hyperswitch.hyperswitchScanCardLite.ScanCardManager")
-            true
-        } catch (e: ClassNotFoundException) {
-            false
-        }
-
 //    private lateinit var webViewContainer: FrameLayout
 //    private lateinit var mainWebView: WebView
 
@@ -108,48 +99,6 @@ open class WebViewFragment : Fragment() {
     }
 
     fun launchScanCard(data: JSONObject) {
-//        try {
-//            val scanCardCallbackClass =
-//                Class.forName("io.hyperswitch.hyperswitchScanCardLite.ScanCardCallback")
-//            val scanCardManagerClass = Class.forName("io.hyperswitch.hyperswitchScanCardLite.ScanCardManager")
-//
-//            val callback =
-//                java.lang.reflect.Proxy.newProxyInstance(
-//                    scanCardCallbackClass.classLoader,
-//                    arrayOf(scanCardCallbackClass),
-//                ) { _, method, args ->
-//                    if (method.name == "onScanResult") {
-//                        @Suppress("UNCHECKED_CAST")
-//                        val result = args[0] as Map<String, Any?>
-//
-//                        activity.runOnUiThread {
-//                            val jsCode =
-//                                """
-//                                    window.postMessage(JSON.stringify({ scanCardData: ${JSONObject(result)} }), '*');
-//                                    """.trimIndent()
-//                            webView.evaluateJavascript(jsCode, null)
-//                        }
-//                    }
-//                    null
-//                }
-//            val launchMethod =
-//                scanCardManagerClass.getMethod(
-//                    "launch",
-//                    Activity::class.java,
-//                    scanCardCallbackClass,
-//                )
-//            launchMethod.invoke(null, context, callback)
-//        } catch (e: Exception) {
-//            Log.e("WebViewFragment", "Card scanning not available", e)
-//            val result = mapOf("status" to "Failed", "error" to "Card scanning not available")
-//            activity.runOnUiThread {
-//                val jsCode =
-//                    """
-//                        window.postMessage(JSON.stringify({ scanCardData: ${JSONObject(result)} }), '*');
-//                        """.trimIndent()
-//                webView.evaluateJavascript(jsCode, null)
-//            }
-//        }
     }
 
     val onMessage = object: Callback {
@@ -428,8 +377,8 @@ open class WebViewFragment : Fragment() {
      * @param requestBody The request body to send.
      */
     fun setRequestBody(requestBody: String) {
-        val jsCode =
-            """window.postMessage('{"initialProps":$requestBody}', '*');""".trimIndent()
+        val message = HSWebViewUtils.jsonForScript(JSONObject.quote("{\"initialProps\":$requestBody}"))
+        val jsCode = "window.postMessage($message, window.location.origin);"
 
         val args = Arguments.createArray()
         args.pushString(jsCode)
@@ -462,8 +411,9 @@ open class WebViewFragment : Fragment() {
      */
     private fun sendResultToWebView(result: Map<String, Any?>) {
         try {
+            val googlePayData = HSWebViewUtils.jsonForScript(JSONObject(result).toString())
             val javascriptFunction =
-                """window.postMessage(JSON.stringify({"googlePayData":  ${JSONObject(result)}}), '*');""".trimIndent()
+                "window.postMessage(JSON.stringify({\"googlePayData\": $googlePayData}), window.location.origin);"
 
             val args = Arguments.createArray()
             args.pushString(javascriptFunction)
@@ -472,120 +422,4 @@ open class WebViewFragment : Fragment() {
             Log.e("sendResultToWebView", "Error sending result to WebView", e)
         }
     }
-
-    /**
-     * Inner class to define a JavaScript interface for the WebView.
-     *
-     * This interface provides methods that can be called from JavaScript
-     * code running in the WebView.
-     *
-     * @param context The Activity context.
-     */
-    open class WebAppInterface(
-        val context: Activity,
-        val webFragment: Fragment,
-        val webView: WebView,
-        val bundleUrl: String,
-    ) {
-        @JavascriptInterface
-        fun exitPaymentSheet(data: String) {
-            PaymentSheetCallbackManager.executeCallback(data)
-            context.runOnUiThread {
-                webView.loadUrl(bundleUrl)
-            }
-            context.fragmentManager
-                .beginTransaction()
-                .detach(webFragment)
-                .commit()
-        }
-
-        @JavascriptInterface
-        fun launchGPay(data: String) {
-            GooglePayCallbackManager.setCallback(
-                context,
-                data,
-                ::sendResultToWebView,
-            )
-        }
-
-        private fun sendResultToWebView(result: Map<String, Any?>) {
-            try {
-                val javascriptFunction =
-                    """window.postMessage(JSON.stringify({"googlePayData":  ${JSONObject(result)}}), '*');""".trimIndent()
-                context.runOnUiThread {
-                    webView.evaluateJavascript(javascriptFunction, null)
-                }
-            } catch (e: Exception) {
-                Log.e("sendResultToWebView", "Error sending result to WebView", e)
-            }
-        }
-
-        @JavascriptInterface
-        fun sdkInitialised(data: String) {
-            /* activity.runOnUiThread {
-                val jsCode = """window.postMessage('{"initialProps":$requestBody}', '*');""".trimIndent()
-                mainWebView.evaluateJavascript(jsCode, null)
-            } */
-        }
-    }
-
-    class WebAppInterfaceWithScanCard(
-        context: Activity,
-        webFragment: Fragment,
-        webView: WebView,
-        bundleUrl: String,
-    ) : WebAppInterface(context, webFragment = webFragment, webView = webView, bundleUrl = bundleUrl) {
-        @JavascriptInterface
-        fun launchScanCard(data: String) {
-            try {
-                val scanCardCallbackClass =
-                    Class.forName("io.hyperswitch.scancard.ScanCardCallback")
-                val scanCardManagerClass = Class.forName("io.hyperswitch.scancard.ScanCardManager")
-
-                val callback =
-                    java.lang.reflect.Proxy.newProxyInstance(
-                        scanCardCallbackClass.classLoader,
-                        arrayOf(scanCardCallbackClass),
-                    ) { _, method, args ->
-                        if (method.name == "onScanResult") {
-                            @Suppress("UNCHECKED_CAST")
-                            val result = args[0] as Map<String, Any?>
-
-                            context.runOnUiThread {
-                                val jsCode =
-                                    """
-                                    window.postMessage(JSON.stringify({ scanCardData: ${JSONObject(result)} }), '*');
-                                    """.trimIndent()
-                                webView.evaluateJavascript(jsCode, null)
-                            }
-                        }
-                        null
-                    }
-                val launchMethod =
-                    scanCardManagerClass.getMethod(
-                        "launch",
-                        Activity::class.java,
-                        scanCardCallbackClass,
-                    )
-                launchMethod.invoke(null, context, callback)
-            } catch (e: Exception) {
-                Log.e("WebViewFragment", "Card scanning not available", e)
-                val result = mapOf("status" to "Failed", "error" to "Card scanning not available")
-                context.runOnUiThread {
-                    val jsCode =
-                        """
-                        window.postMessage(JSON.stringify({ scanCardData: ${JSONObject(result)} }), '*');
-                        """.trimIndent()
-                    webView.evaluateJavascript(jsCode, null)
-                }
-            }
-        }
-    }
-
-    class WebAppInterfaceWithoutScanCard(
-        context: Activity,
-        webFragment: Fragment,
-        webView: WebView,
-        bundleUrl: String,
-    ) : WebAppInterface(context, webFragment = webFragment, webView = webView, bundleUrl = bundleUrl)
 }

@@ -16,10 +16,10 @@ class HyperPluginExtensionTest extends Specification {
     def "extension should accept sdkVersion"() {
         when:
         def extension = new HyperPluginExtension()
-        extension.sdkVersion = '1.3.11'
+        extension.sdkVersion = '2.0.0'
 
         then:
-        extension.sdkVersion == '1.3.11'
+        extension.sdkVersion == '2.0.0'
     }
 
     def "extension should accept features as list of strings"() {

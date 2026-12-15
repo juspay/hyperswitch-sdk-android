@@ -1,0 +1,88 @@
+package io.hyperswitch.sdk
+
+import androidx.annotation.RestrictTo
+import io.hyperswitch.paymentsheet.PaymentRequestData
+import io.hyperswitch.paymentsheet.PaymentResult
+import io.hyperswitch.paymentsheet.PaymentSheet
+import io.hyperswitch.view.PaymentResultListener
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+class HyperswitchBoundElement internal constructor(
+    private val paymentSession: PaymentSession,
+    private val element: BindableElement,
+    configuration: PaymentSheet.Configuration? = null,
+) {
+
+    /** Secondary constructor accepting a raw configurationMap (mirrors the presentPaymentSheet overload). */
+    internal constructor(
+        paymentSession: PaymentSession,
+        element: BindableElement,
+        configurationMap: Map<String, Any?>,
+    ) : this(paymentSession, element, null) {
+        element.setConfiguration(configurationMap)
+    }
+
+    init {
+        element.bind(paymentSession)
+        val config = paymentSession.getHsConfig()
+        if (config != null) {
+            element.initWidget(config)
+        }
+        if (configuration != null) {
+            element.setConfiguration(configuration)
+        }
+        element.setSdkAuthorization(paymentSession.getSdkAuthorization())
+    }
+
+    fun setConfiguration(configuration: PaymentSheet.Configuration) {
+        element.setConfiguration(configuration)
+    }
+
+    fun setConfiguration(configurationMap: Map<String, Any?>) {
+        element.setConfiguration(configurationMap)
+    }
+
+    fun onPaymentResult(listener: PaymentResultListener) {
+        element.onPaymentResult(listener)
+    }
+
+    fun onPaymentResult(onResult: (PaymentResult) -> Unit) {
+        element.onPaymentResult(onResult)
+    }
+
+    /** Pass-through [onPaymentResult]: the bundle's raw result JSON out. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun onPaymentResultRaw(onResult: (String) -> Unit) {
+        element.onPaymentResultRaw(onResult)
+    }
+
+    fun onPaymentConfirmButtonClick(
+        onConfirmButtonClick:
+            (data: PaymentRequestData?,
+             onConfirmPaymentCallback: (Boolean) -> Unit)
+        -> Unit){
+        element.onPaymentConfirmButtonClick(onConfirmButtonClick)
+    }
+
+    @JvmSynthetic
+    suspend fun confirmPayment(): PaymentResult {
+        return suspendCancellableCoroutine { continuation ->
+            element.confirmPayment({it -> continuation.resume(it)})
+        }
+    }
+
+    fun confirmPayment(onResult: (PaymentResult) -> Unit) {
+        element.confirmPayment(onResult)
+    }
+
+    /** Pass-through [confirmPayment]: the bundle's raw result JSON out. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    fun confirmPaymentRaw(onResult: (String) -> Unit) {
+        element.confirmPaymentRaw(onResult)
+    }
+
+    fun destroy() {
+        element.onPaymentResult(PaymentResultListener { /* disposed - no-op */ })
+    }
+}

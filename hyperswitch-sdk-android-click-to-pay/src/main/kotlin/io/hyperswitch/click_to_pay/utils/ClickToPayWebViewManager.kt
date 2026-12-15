@@ -71,12 +71,12 @@ class ClickToPayWebViewManager(
 
         hSWebViewManagerImpl.setJavaScriptEnabled(hSWebViewWrapper, true)
         hSWebViewManagerImpl.setMessagingEnabled(hSWebViewWrapper, true)
-        // Tracks how many devices still rely on the less safe addJavascriptInterface fallback.
+        // Tracks how many devices cannot run Click to Pay because their WebView has no WEB_MESSAGE_LISTENER.
         if (!HSWebView.isWebMessageListenerSupported()) {
             logger?.invoke(
                 LogType.WARNING,
                 EventName.WEBVIEW,
-                "Using fallback JS bridge (no WEB_MESSAGE_LISTENER). WebView provider: ${HSWebView.webViewProvider(activity)}",
+                "Click to Pay unavailable (no WEB_MESSAGE_LISTENER). WebView provider: ${HSWebView.webViewProvider(activity)}",
                 LogCategory.USER_EVENT
             )
         }
@@ -350,6 +350,12 @@ class ClickToPayWebViewManager(
         baseUrl: String,
         requestId: String = UUID.randomUUID().toString()
     ): String {
+        if (!HSWebView.isWebMessageListenerSupported()) {
+            throw ClickToPayException(
+                "Click to Pay needs a WebView with WEB_MESSAGE_LISTENER. Update Android System WebView (${HSWebView.webViewProvider(activity)}).",
+                ClickToPayErrorType.HYPER_INITIALIZATION_ERROR
+            )
+        }
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { continuation ->
                 pendingRequests[requestId] = continuation

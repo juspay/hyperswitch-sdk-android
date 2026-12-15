@@ -70,14 +70,12 @@ class HSWebViewManagerImpl(
     fun createViewInstance(webView: HSWebView): HSWebViewWrapper = createViewInstance(webView, defaultWebViewClient())
 
     private fun defaultWebViewClient(): HSWebViewClient = object : HSWebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            // Load all URLs in the same WebView, don't open externally
-            view.loadUrl(request.url.toString())
-            return true
-        }
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+            shouldOverrideUrlLoading(view, request.url.toString())
 
+        // Allowed URLs load in the same WebView, never externally; anything else is dropped.
         override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-            view.loadUrl(url)
+            if (HSWebViewUtils.isAllowedNavigationUrl(url)) view.loadUrl(url)
             return true
         }
     }
@@ -356,7 +354,7 @@ class HSWebViewManagerImpl(
                     webView.evaluateJavascriptWithFallback(
                         "(function () {" +
                             "var event;" +
-                            "var data = " + eventInitDict.toString() + ";" +
+                            "var data = " + HSWebViewUtils.jsonForScript(eventInitDict.toString()) + ";" +
                             "try {" +
                             "event = new MessageEvent('message', data);" +
                             "} catch (e) {" +
@@ -439,21 +437,18 @@ class HSWebViewManagerImpl(
         if (source != null) {
             if (source.hasKey("html")) {
                 val html = source.getString("html")
-                val baseUrl = if (source.hasKey("baseUrl")) source.getString("baseUrl") else ""
-                view.addTrustedOrigin(baseUrl)
-                /*
-                 * Fallback bridge only: with a null historyUrl, getUrl() and onPageStarted report
-                 * about:blank, so the fallback would treat this trusted page as untrusted and drop
-                 * its messages. Report baseUrl there instead; the listener path stays unchanged.
-                 */
-                val historyUrl =
-                    if (!HSWebView.isWebMessageListenerSupported() && view.isTrustedOrigin(baseUrl)) baseUrl else null
+                val baseUrl =
+                    (if (source.hasKey("baseUrl")) source.getString("baseUrl") else null)
+                        ?.takeIf { HSWebViewUtils.validateHttpsUrl(it) }
+                if (baseUrl != null) {
+                    view.addTrustedOrigin(baseUrl)
+                }
                 view.loadDataWithBaseURL(
                     baseUrl,
                     html!!,
                     HTML_MIME_TYPE,
                     HTML_ENCODING,
-                    historyUrl,
+                    null,
                 )
                 return
             }
