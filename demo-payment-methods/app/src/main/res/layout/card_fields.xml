@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.6 Declare the fields in an XML layout -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <io.hyperswitch.paymentmethods.CardFieldView
+        android:id="@+id/cardNumber"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elementType="cardNumber"
+        app:errorDisplay="inline"
+        app:placeholder="Card number" />
+
+    <io.hyperswitch.paymentmethods.CardFieldView
+        android:id="@+id/cardExpiry"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elementType="cardExpiry"
+        app:errorDisplay="inline" />
+
+    <io.hyperswitch.paymentmethods.CardFieldView
+        android:id="@+id/cardCvc"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:elementType="cardCvc"
+        app:errorDisplay="inline" />
+</merge>

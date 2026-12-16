@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Card Form Demo</string>
+    <string name="home_description">Hyperswitch Card Form SDK, sandbox only. Use the test card 4242 4242 4242 4242 with any future date and any CVC.</string>
+    <string name="back">Back</string>
+
+    <string name="save_card">Save a card</string>
+    <string name="save_card_description">The fields are created in code. The card goes straight to the vault, the app gets a token.</string>
+    <string name="save_card_xml">Save a card (XML layout)</string>
+    <string name="save_card_xml_description">The same form, with the fields declared in a layout file.</string>
+    <string name="saved_card_cvc">CVC for a saved card</string>
+    <string name="saved_card_cvc_description">Pick a saved card and enter only its CVC again.</string>
+
+    <string name="save">Save card</string>
+    <string name="confirm_cvc">Confirm CVC</string>
+    <string name="saving">Saving…</string>
+    <string name="restart">Start again</string>
+    <string name="saved_card">%1$s ending in %2$s</string>
+
+    <string name="saved_title">Card saved</string>
+    <string name="cvc_title">CVC collected</string>
+    <string name="token_present">Token: present</string>
+    <string name="error_title">That did not work</string>
+    <string name="server_unreachable">We could not load this page. Check your connection and start again.</string>
+    <string name="check_card">Check the card details and try again.</string>
+    <string name="not_saved">Your card was not saved. Please start again and enter it once more.</string>
+    <string name="unknown_outcome">We lost the connection and do not know if this worked. Check your saved cards before you start again.</string>
+    <string name="no_saved_cards_title">No saved cards yet</string>
+    <string name="no_saved_cards">This customer has no card to show; README.md explains how to choose one who has (DEMO_CUSTOMER_ID).</string>
+
+    <string name="what_happened">What happened</string>
+    <string name="step_app_to_server">App → your server</string>
+    <string name="step_server_to_hyperswitch">Your server → Hyperswitch</string>
+    <string name="step_sdk_setup">SDK setup</string>
+    <string name="step_sdk_events">SDK events</string>
+    <string name="step_result">tokenize() result</string>
+    <string name="step_next">Next on your server</string>
+    <string name="step_waiting">Not yet</string>
+</resources>

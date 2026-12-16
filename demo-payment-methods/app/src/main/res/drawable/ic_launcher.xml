@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A white card on the app's blue. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#006DF9"
+        android:pathData="M12,0h24a12,12 0 0 1 12,12v24a12,12 0 0 1 -12,12h-24a12,12 0 0 1 -12,-12v-24a12,12 0 0 1 12,-12z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M13,14h22a3,3 0 0 1 3,3v14a3,3 0 0 1 -3,3h-22a3,3 0 0 1 -3,-3v-14a3,3 0 0 1 3,-3z" />
+    <path
+        android:fillColor="#006DF9"
+        android:pathData="M10,19h28v4h-28zM14,27h8v3h-8z" />
+</vector>
