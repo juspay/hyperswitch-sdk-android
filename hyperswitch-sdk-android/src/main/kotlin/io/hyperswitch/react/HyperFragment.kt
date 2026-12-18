@@ -15,8 +15,11 @@ import com.facebook.react.interfaces.fabric.ReactSurface
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.facebook.react.views.scroll.ReactHorizontalScrollView
 import com.facebook.react.views.scroll.ReactScrollView
+import io.hyperswitch.BuildConfig
 import io.hyperswitch.PaymentEvent
 import io.hyperswitch.PaymentEventListener
+import io.hyperswitch.logs.HSLog
+import io.hyperswitch.paymentsession.LaunchOptions
 import io.hyperswitch.paymentsheet.PaymentResult
 import io.hyperswitch.redirect.RedirectEvent
 import io.hyperswitch.utils.ConversionUtils
@@ -349,6 +352,11 @@ class HyperFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        HSLog.LogBuilder.logSdkPresented(
+            liveLaunchOptions,
+            BuildConfig.VERSION_NAME,
+            LaunchOptions.sessionId,
+        )
         val reactRootView = view as? ViewGroup ?: return
         var scrollFixScheduled = false
         reactRootView.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {

@@ -6,6 +6,9 @@ import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.ReactHost
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
+import io.hyperswitch.BuildConfig
+import io.hyperswitch.logs.HSLog
+import io.hyperswitch.paymentsession.LaunchOptions
 import io.hyperswitch.redirect.RedirectEvent
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -35,6 +38,11 @@ class HyperActivity : ReactActivity() {
         // initialised the SDK; initialize() is idempotent.
         ReactNativeController.initialize(application)
         super.onCreate(savedInstanceState)
+        HSLog.LogBuilder.logSdkPresented(
+            intent.getBundleExtra("configuration"),
+            BuildConfig.VERSION_NAME,
+            LaunchOptions.sessionId,
+        )
         registerEventBus()
     }
 
