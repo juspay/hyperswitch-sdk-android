@@ -14,6 +14,7 @@ import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
 import com.facebook.react.uimanager.PixelUtil
 import io.hyperswitch.BuildConfig
 import io.hyperswitch.PaymentEventListener
+import io.hyperswitch.logs.HSLog
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsheet.PaymentResult
@@ -486,6 +487,11 @@ class PaymentSessionReactLauncher(
         eventListener: PaymentEventListener?,
         onResult: ResultHandler?,
     ): Boolean {
+        HSLog.LogBuilder.logSdkPresentCalled(
+            bundle,
+            BuildConfig.VERSION_NAME,
+            LaunchOptions.sessionId,
+        )
         // A transaction on a destroyed Activity's FragmentManager is dropped without a word, and
         // the completion with it.
         val refusal = when {

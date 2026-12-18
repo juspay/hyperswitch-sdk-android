@@ -1,5 +1,7 @@
 package io.hyperswitch.logs
 
+import android.os.Bundle
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -50,7 +52,10 @@ enum class EventName {
     CLOSE_HYPER_INSTANCE_RETURNED,
     WEBVIEW,
     CTP_CORRELATION_VALUE,
-    CONSOLE_LOG
+    CONSOLE_LOG,
+    SDK_INITIALISED,
+    SDK_PRESENT_CALLED,
+    SDK_PRESENTED
 }
 
 data class HSLog(
@@ -203,6 +208,70 @@ data class HSLog(
                 paymentExperience,
                 source
             )
+        }
+
+        companion object {
+            private val initialisedLogged = AtomicBoolean(false)
+
+            // The lifecycle events that happen before the SDK's JavaScript runs.
+
+            /** Once per process. */
+            fun logSdkInitialised(origin: String?, version: String, sessionId: String) {
+                if (initialisedLogged.compareAndSet(false, true)) {
+                    logLifecycle(
+                        EventName.SDK_INITIALISED,
+                        JSONObject().put("origin", origin ?: ""),
+                        version,
+                        sessionId,
+                    )
+                }
+            }
+
+            /** The merchant asked for a surface to be shown. */
+            fun logSdkPresentCalled(launchOptions: Bundle?, version: String, sessionId: String) =
+                logLifecycle(
+                    EventName.SDK_PRESENT_CALLED,
+                    componentType(launchOptions),
+                    version,
+                    sessionId,
+                )
+
+            /** The surface's view exists on screen. */
+            fun logSdkPresented(launchOptions: Bundle?, version: String, sessionId: String) =
+                logLifecycle(
+                    EventName.SDK_PRESENTED,
+                    componentType(launchOptions),
+                    version,
+                    sessionId,
+                )
+
+            private fun componentType(launchOptions: Bundle?): JSONObject =
+                JSONObject().put(
+                    "componentType",
+                    launchOptions?.getBundle("props")?.getString("type") ?: "",
+                )
+
+            private fun logLifecycle(
+                eventName: EventName,
+                value: JSONObject,
+                version: String,
+                sessionId: String,
+            ) {
+                try {
+                    HyperLogManager.addLog(
+                        LogBuilder()
+                            .logType("INFO")
+                            .category(LogCategory.USER_EVENT)
+                            .eventName(eventName)
+                            .value(value.toString())
+                            .version(version)
+                            .sessionId(sessionId)
+                            .build()
+                    )
+                } catch (_: Exception) {
+                    // Logging never interrupts the payment flow.
+                }
+            }
         }
     }
 }

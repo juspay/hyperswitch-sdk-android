@@ -15,6 +15,7 @@ import com.facebook.react.bridge.Callback
 import com.facebook.react.bridge.ReadableMap
 import io.hyperswitch.BuildConfig
 import io.hyperswitch.PaymentEventListener
+import io.hyperswitch.logs.HSLog
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsession.LaunchOptions
@@ -329,8 +330,14 @@ class PaymentWidgetView : FrameLayout {
         ReactNativeController.initialize(activity.application)
 
         val tag = fragmentTag
+        val widgetLaunchOptions = this.getLaunchOptions()
+        HSLog.LogBuilder.logSdkPresentCalled(
+            widgetLaunchOptions,
+            BuildConfig.VERSION_NAME,
+            LaunchOptions.sessionId,
+        )
         val fragment = HyperFragment.Builder().setComponentName("hyperSwitch")
-            .setLaunchOptions(this.getLaunchOptions()).setTransient(true).build()
+            .setLaunchOptions(widgetLaunchOptions).setTransient(true).build()
         this.setFragment(fragment)
 
         // The fragment is this view's own; the FragmentManager already tracks it by tag.

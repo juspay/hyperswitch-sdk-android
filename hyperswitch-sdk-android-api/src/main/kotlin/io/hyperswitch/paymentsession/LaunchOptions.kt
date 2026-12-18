@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi
 import io.hyperswitch.model.HyperswitchBaseConfiguration
 import io.hyperswitch.model.PaymentSessionConfiguration
 import io.hyperswitch.paymentsheet.PaymentSheet
+import java.util.UUID
 import org.json.JSONObject
 
 class LaunchOptions(
@@ -18,6 +19,14 @@ class LaunchOptions(
     private val sdkVersion: String,
     private val hsConfig: HyperswitchBaseConfiguration? = null,
 ) {
+
+    companion object {
+        /**
+         * The id every log of this run carries, native and JavaScript: made once and reused, as
+         * the web SDK makes one per page load.
+         */
+        val sessionId: String by lazy { "hyp_" + UUID.randomUUID().toString() }
+    }
 
     private fun getSdkParams(): Bundle =
         Bundle().apply {
@@ -30,7 +39,7 @@ class LaunchOptions(
             putString("os_type", "android")
             putString("os_version", Build.VERSION.RELEASE)
             putString("deviceBrand", Build.BRAND)
-            putString("sessionId", "")
+            putString("sessionId", sessionId)
             putBoolean("confirm", false)
             val edgeInsets = getBottomInset(context)
             if(edgeInsets!=null) {
@@ -52,7 +61,7 @@ class LaunchOptions(
             plus(Pair("os_type", "android"))
             plus(Pair("os_version", Build.VERSION.RELEASE))
             plus(Pair("deviceBrand",Build.BRAND))
-            plus(Pair("sessionId", ""))
+            plus(Pair("sessionId", sessionId))
             plus(Pair("confirm", false))
             val edgeInsets = getBottomInset(context)
             if(edgeInsets!=null) {
