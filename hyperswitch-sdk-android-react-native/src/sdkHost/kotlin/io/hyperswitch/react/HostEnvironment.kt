@@ -22,11 +22,13 @@ import io.hyperswitch.logs.CrashHandler
  */
 internal object HostEnvironment {
 
-    /** Installs the SDK's uncaught-exception handler; runs once, before [bootstrapReactNative]. */
+    private var crashHandler: CrashHandler? = null
+
+    /** Installs the SDK's uncaught-exception handler once, even when a failed start is retried. */
     fun installCrashHandler(application: Application) {
-        Thread.setDefaultUncaughtExceptionHandler(
-            CrashHandler(application, BuildConfig.VERSION_NAME)
-        )
+        if (crashHandler == null) {
+            crashHandler = CrashHandler.install(application, BuildConfig.VERSION_NAME)
+        }
     }
 
     /**

@@ -45,7 +45,7 @@ class DefaultClickToPaySessionLauncher(
     private var authenticationId: String? = null
     private val deviceUniqueSessionId = getOrCreateUniqueKey(activity, "click_to_pay")
     private var sessionId = "${deviceUniqueSessionId}_${UUID.randomUUID()}"
-    private var originalHandler: Thread.UncaughtExceptionHandler? = null
+    private var crashHandler: CrashHandler? = null
 
     private fun logger(
         type: LogType,
@@ -72,10 +72,9 @@ class DefaultClickToPaySessionLauncher(
         }
         val loggingEndPoint =
             customLogUrl?.takeIf { it.isNotEmpty() } ?: getLoggingUrl(publishableKey)
-        originalHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler(
-            CrashHandler(activity.application, BuildConfig.VERSION_NAME, sessionId = sessionId)
-        )
+        if (crashHandler == null) {
+            crashHandler = CrashHandler.install(activity.application, BuildConfig.VERSION_NAME, sessionId)
+        }
         HyperLogManager.initialise(publishableKey, loggingEndPoint)
         HyperLogManager.sendLogsFromFile(LogFileManager(activity))
         loadUrl()
@@ -274,7 +273,8 @@ class DefaultClickToPaySessionLauncher(
                 "Failed to close Click to Pay session: ${e.message}", "CLOSE_ERROR"
             )
         } finally {
-            Thread.setDefaultUncaughtExceptionHandler(originalHandler)
+            crashHandler?.uninstall()
+            crashHandler = null
         }
     }
 }

@@ -163,8 +163,13 @@ object HyperLogManager {
         } catch (_: Exception) {
         }
     }
-    fun getAllLogsAsString(): String {
-        val snapshot = synchronized(lock) { logsBatch.toList() }
+    fun getAllLogsAsString(): String = pendingLogsAsString()
+
+    /** Pending logs with [extraLog] at the end; [extraLog] is not added to the batch. */
+    internal fun getAllLogsAsString(extraLog: HSLog): String = pendingLogsAsString(extraLog)
+
+    private fun pendingLogsAsString(vararg extraLogs: HSLog): String {
+        val snapshot = synchronized(lock) { logsBatch.toList() } + extraLogs
         return snapshot.joinToString(prefix = "[", postfix = "]") { it.toJson() }
     }
 

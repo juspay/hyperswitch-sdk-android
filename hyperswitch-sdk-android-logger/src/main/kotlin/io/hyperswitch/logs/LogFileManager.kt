@@ -9,6 +9,8 @@ import java.io.IOException
 class LogFileManager(private val context: Context) {
 
     private val crashLogFileName = "crash_logs.json"
+    private val maxStoredLogs = 50
+
     fun addLog(log: String) {
         try {
             val existingLogs = getAllLogs()
@@ -16,10 +18,19 @@ class LogFileManager(private val context: Context) {
             for (i in 0 until newLogsArray.length()) {
                 existingLogs.put(newLogsArray.get(i))
             }
-            writeLogsToFile(existingLogs)
+            writeLogsToFile(keepNewestLogs(existingLogs))
         } catch (e: JSONException) {
             e.printStackTrace()
         }
+    }
+
+    private fun keepNewestLogs(logs: JSONArray): JSONArray {
+        val newestLogs = JSONArray()
+        val firstIndexToKeep = maxOf(0, logs.length() - maxStoredLogs)
+        for (i in firstIndexToKeep until logs.length()) {
+            newestLogs.put(logs.get(i))
+        }
+        return newestLogs
     }
 
     fun getAllLogs(): JSONArray {
